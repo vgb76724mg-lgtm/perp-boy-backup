@@ -1,0 +1,226 @@
+import { useEffect, useState } from "react";
+import type { CSSProperties, FormEvent } from "react";
+import PerpBoy from "../ui/PerpBoy";
+import { claimPass, readSession, reportLevelClear, stripPassFromUrl } from "./api";
+import type { GateReason } from "./api";
+
+const frame: CSSProperties = {
+  minHeight: "100dvh",
+  background: "#07090f",
+  color: "#f4f6fa",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: 24,
+  fontFamily: "ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace",
+};
+
+function GateCard({ title, body }: { title: string; body: string }) {
+  return (
+    <div style={frame}>
+      <div style={{ maxWidth: 420, textAlign: "center" }}>
+        <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.08em", fontSize: 22, lineHeight: 1.35 }}>{title}</div>
+        <p style={{ color: "#c5cad6", fontSize: 14, lineHeight: 1.5 }}>{body}</p>
+      </div>
+    </div>
+  );
+}
+
+export function PreviewApp() {
+  const [reason, setReason] = useState<GateReason>("locked");
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let stop = false;
+    const token = new URLSearchParams(window.location.search).get("pass");
+    if (token) stripPassFromUrl();
+    (async () => {
+      if (token) {
+        const claimed = await claimPass(token);
+        if (stop) return;
+        if (!claimed.ok) {
+          if (claimed.reason === "complete") setReason("complete");
+          else if (claimed.reason === "expired") setReason("expired");
+          else if (claimed.reason === "revoked") setReason("revoked");
+          else setReason("claimed");
+          setReady(true);
+          return;
+        }
+      }
+      const session = await readSession();
+      if (stop) return;
+      if (session.role === "owner") setReason("owner");
+      else if (session.role === "tester" && (session.expired || session.status === "expired")) setReason("complete");
+      else if (session.role === "tester" && session.status === "revoked") setReason("revoked");
+      else if (session.role === "tester" && session.status === "active") setReason("play");
+      else setReason("locked");
+      setReady(true);
+    })();
+    return () => { stop = true; };
+  }, []);
+
+  if (!ready) return <GateCard title="PERP BOY" body="Checking your invite…" />;
+  if (reason === "claimed") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview link is locked to the first phone that opened it. A forwarded link cannot be played." />;
+  if (reason === "complete") return <GateCard title="PRIVATE PREVIEW COMPLETE — THANKS FOR TESTING PERP BOY!" body="This pass has finished its 5-level playthrough and will not start again." />;
+  if (reason === "expired") return <GateCard title="THIS INVITE HAS EXPIRED" body="The link was not opened in time. Ask for a fresh pass." />;
+  if (reason === "revoked") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview pass was closed by the host." />;
+  if (reason === "locked") return <GateCard title="PRIVATE PREVIEW" body="This build is invite-only. Open the one-time link you were sent." />;
+
+  return (
+    <PerpBoy
+      previewPass={reason === "play"}
+      onLevelClear={reason === "play" ? async (level) => {
+        const result = await reportLevelClear(level);
+        if (result.expired) setReason("complete");
+      } : undefined}
+    />
+  );
+}
+
+interface MadePass { id: string; token: string }
+interface PassRow { id: string; status: string; levelsCompleted: number; createdAt: string }
+
+function linkFor(token: string): string {
+  return window.location.origin + "/?pass=" + token;
+}
+
+function whatsApp(token: string): string {
+  return "PERP BOY private preview (5 levels, this phone only):\n" + linkFor(token);
+}
+
+export function HostApp() {
+  const [pin, setPin] = useState("");
+  const [authed, setAuthed] = useState(false);
+  const [error, setError] = useState("");
+  const [passes, setPasses] = useState<PassRow[]>([]);
+  const [fresh, setFresh] = useState<MadePass[]>([]);
+  const [note, setNote] = useState("");
+
+  async function load() {
+    const res = await fetch("/api/host/passes", { credentials: "include" });
+    if (res.status === 401) { setAuthed(false); return; }
+    const data = await res.json() as { passes: PassRow[] };
+    setPasses(data.passes || []);
+    setAuthed(true);
+  }
+
+  useEffect(() => {
+    void (async () => {
+      const session = await fetch("/api/session", { credentials: "include" }).then((r) => r.json()).catch(() => ({ role: "none" }));
+      if (session.role === "owner") await load();
+    })();
+  }, []);
+
+  async function login(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    const res = await fetch("/api/host/login", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pin }),
+    });
+    if (!res.ok) { setError("That PIN did not open the host panel."); return; }
+    setPin("");
+    await load();
+  }
+
+  async function mint(count: number) {
+    const res = await fetch("/api/host/passes", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ count }),
+    });
+    if (!res.ok) return;
+    const data = await res.json() as { passes: MadePass[] };
+    setFresh(data.passes || []);
+    setNote("Fresh links are shown once. Copy them into WhatsApp now.");
+    await load();
+  }
+
+  async function revoke(id: string) {
+    await fetch("/api/host/revoke", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    await load();
+  }
+
+  async function revokeAll() {
+    await fetch("/api/host/revoke-all", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: "{}" });
+    setFresh([]);
+    await load();
+  }
+
+  async function copy(text: string) {
+    try { await navigator.clipboard.writeText(text); setNote("Copied."); }
+    catch { setNote("Copy was blocked. Select the link and copy it by hand."); }
+  }
+
+  if (!authed) {
+    return (
+      <div style={frame}>
+        <form onSubmit={login} style={{ width: "min(420px, 100%)", display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.08em" }}>PERP BOY HOST</div>
+          <input value={pin} onChange={(e) => setPin(e.target.value)} type="password" autoComplete="current-password" placeholder="Owner PIN" style={{ minHeight: 48, borderRadius: 10, border: "2px solid #ffd23f", background: "#10141c", color: "#fff", padding: "0 12px", fontSize: 16 }} />
+          <button type="submit" style={{ minHeight: 48, borderRadius: 10, border: "none", background: "#ffd23f", fontWeight: 800 }}>OPEN HOST PANEL</button>
+          {error && <div style={{ color: "#ff8a8a" }}>{error}</div>}
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ ...frame, alignItems: "stretch", justifyContent: "flex-start" }}>
+      <div style={{ width: "min(720px, 100%)", margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.06em" }}>PERP BOY HOST</div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {[1, 5, 10].map((n) => (
+            <button key={n} onClick={() => void mint(n)} style={{ minHeight: 44, padding: "0 12px", borderRadius: 10, border: "2px solid #ffd23f", background: "#10141c", color: "#ffd23f", fontWeight: 800 }}>MAKE {n}</button>
+          ))}
+          <button onClick={() => { window.location.href = "/"; }} style={{ minHeight: 44, padding: "0 12px", borderRadius: 10, border: "2px solid #5cf59a", background: "#102016", color: "#d9ffe8", fontWeight: 800 }}>Play as Owner (Unlimited)</button>
+          <button onClick={() => void revokeAll()} style={{ minHeight: 44, padding: "0 12px", borderRadius: 10, border: "2px solid #ff6b6b", background: "#2a1014", color: "#ffd0d0", fontWeight: 800 }}>Revoke All Passes</button>
+        </div>
+        {note && <div style={{ color: "#c5cad6" }}>{note}</div>}
+        {fresh.length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <button onClick={() => void copy(fresh.map((p) => whatsApp(p.token)).join("\n\n"))} style={{ minHeight: 44, borderRadius: 10, border: "none", background: "#ffd23f", fontWeight: 800 }}>Copy All</button>
+            {fresh.map((p) => (
+              <div key={p.id} style={{ background: "#121826", borderRadius: 10, padding: 10 }}>
+                <div style={{ wordBreak: "break-all", fontSize: 12 }}>{linkForSafe(p.token)}</div>
+                <button onClick={() => void copy(whatsApp(p.token))} style={{ marginTop: 8, minHeight: 40, borderRadius: 8, border: "1px solid #ffd23f", background: "transparent", color: "#ffd23f" }}>Copy Link</button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {passes.map((p) => (
+            <div key={p.id} style={{ background: "#121826", borderRadius: 10, padding: 10, display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+              <div>
+                <div style={{ fontWeight: 800 }}>{labelStatus(p)}</div>
+                <div style={{ color: "#9aa3b2", fontSize: 12 }}>{new Date(p.createdAt).toLocaleString()}</div>
+              </div>
+              {(p.status === "unused" || p.status === "active") && (
+                <button onClick={() => void revoke(p.id)} style={{ minHeight: 40, borderRadius: 8, border: "1px solid #ff6b6b", background: "transparent", color: "#ffb4b4" }}>Revoke</button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function linkForSafe(token: string): string {
+  return window.location.origin + "/?pass=" + token;
+}
+
+function labelStatus(p: PassRow): string {
+  if (p.status === "unused") return "Unused";
+  if (p.status === "active") return "Active — Level " + Math.min(5, p.levelsCompleted + 1) + "/5";
+  if (p.status === "expired") return "Expired";
+  return "Revoked";
+}

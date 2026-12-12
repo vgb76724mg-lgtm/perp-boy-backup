@@ -1,0 +1,1205 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import type { PointerEvent, CSSProperties } from "react";
+import { theme } from "./theme";
+import { TIP_JAR_URL } from "../config";
+import { shareTweetUrl } from "../share";
+import { loadStats, recordFinish, recordPlay } from "../stats";
+import type { PlayStats } from "../stats";
+import { GameAudio } from "../audio/GameAudio";
+import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX } from "../audio/catalog";
+import {
+  BGM_FULL_LEVEL,
+  BGM_GAIN,
+  BGM_LEVEL_RAMP_S,
+  BGM_PLAY_LEVEL,
+  BGM_SWITCH_S,
+  BoardView,
+  CTRL_RATIO,
+  CTRL_SPEED,
+  DEFAULT_INITIALS,
+  DEFAULT_PREFS,
+  DOCK_M,
+  DUCK_IN_S,
+  DUCK_OUT_S,
+  Game,
+  H,
+  HAIRY_FULL_VOL,
+  HAIRY_HALF_VOL,
+  HoldKey,
+  Input,
+  MIX_DUCK,
+  MIX_MASTER,
+  MIX_MUSIC,
+  MIX_SFX_DIP,
+  MIX_VOICE,
+  MUSIC_STEP,
+  Phase,
+  Prefs,
+  RIDE_KEYS,
+  STAGES,
+  ScoreEntry,
+  SoundName,
+  TitleUi,
+  VOICE_GAP_MS,
+  VOICE_HP_HZ,
+  VOICE_RATE,
+  VOICE_STALE_MS,
+  VOICE_TRIM,
+  W,
+  attract,
+  axisFrom,
+  beginVoiceRun,
+  box,
+  buildSprites,
+  clamp,
+  cleanInitials,
+  cycleChar,
+  drawLine,
+  ellipse,
+  hairyFullVolUsedSinceAd,
+  l5BgmFactor,
+  line,
+  loadBest,
+  loadInitials,
+  loadPrefs,
+  loadScores,
+  musicStep,
+  newGame,
+  noteVoicePlayed,
+  playSound,
+  render,
+  resetAdBreakHairyFlag,
+  saveBest,
+  saveInitials,
+  savePrefs,
+  saveScores,
+  sfxOutMap,
+  takeFor,
+  takeShout,
+  txt,
+  update,
+  updateFx,
+  upsertScore,
+} from "../game/engine";
+
+function BmxBars(props: { tilt: number; px: number }) {
+  const deg = props.tilt * 16;
+  const stripes: number[] = [0, 1, 2, 3, 4, 5, 6, 7];
+  return (
+    <svg width={props.px} height={props.px * 0.8} viewBox="0 0 140 112" style={{ display: "block", pointerEvents: "none" }}>
+      <defs>
+        <linearGradient id="pbChrome" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" />
+          <stop offset="0.45" stopColor="#c9d1dc" />
+          <stop offset="0.55" stopColor="#7d8796" />
+          <stop offset="1" stopColor="#e9eef4" />
+        </linearGradient>
+        <linearGradient id="pbStem" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#8b95a3" />
+          <stop offset="0.5" stopColor="#f4f7fa" />
+          <stop offset="1" stopColor="#7a8492" />
+        </linearGradient>
+        <linearGradient id="pbGold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffe58a" />
+          <stop offset="0.5" stopColor="#e0a21c" />
+          <stop offset="1" stopColor="#a86c06" />
+        </linearGradient>
+        <linearGradient id="pbGrip" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#9dff9a" />
+          <stop offset="0.5" stopColor="#3ee07a" />
+          <stop offset="1" stopColor="#1a9a48" />
+        </linearGradient>
+      </defs>
+      <line x1="70" y1="4" x2="70" y2="40" stroke="#ffffff" strokeOpacity="0.12" strokeWidth="1" />
+      <rect x="62" y="64" width="16" height="44" rx="3" fill="url(#pbStem)" stroke="#3a4250" strokeWidth="1" />
+      <g transform={"rotate(" + deg.toFixed(2) + " 70 62)"}>
+        <path d="M14 30 L30 30 Q36 30 38 40 L44 58 Q46 64 52 64 L88 64 Q94 64 96 58 L102 40 Q104 30 110 30 L126 30" fill="none" stroke="#2a313c" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M14 30 L30 30 Q36 30 38 40 L44 58 Q46 64 52 64 L88 64 Q94 64 96 58 L102 40 Q104 30 110 30 L126 30" fill="none" stroke="url(#pbChrome)" strokeWidth="6.5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M16 28.5 L30 28.5 Q35 28.5 37 38" fill="none" stroke="#ffffff" strokeWidth="1.2" strokeOpacity="0.9" />
+        <line x1="34" y1="42" x2="106" y2="42" stroke="#2a313c" strokeWidth="6" strokeLinecap="round" />
+        <line x1="34" y1="42" x2="106" y2="42" stroke="url(#pbChrome)" strokeWidth="4" strokeLinecap="round" />
+        <rect x="44" y="35" width="52" height="14" rx="6" fill="#ffd23f" stroke="#5a3a00" strokeWidth="1" />
+        {stripes.map((i: number) => <rect key={i} x={47 + i * 6} y={35.5} width={3} height={13} fill="#e8202a" />)}
+        <rect x="44" y="35" width="52" height="4" rx="2" fill="#ffffff" fillOpacity="0.35" />
+        <rect x="58" y="56" width="24" height="16" rx="3" fill="url(#pbGold)" stroke="#6a4400" strokeWidth="1" />
+        <circle cx="62.5" cy="60" r="1.8" fill="#5a3a00" />
+        <circle cx="77.5" cy="60" r="1.8" fill="#5a3a00" />
+        <circle cx="62.5" cy="68" r="1.8" fill="#5a3a00" />
+        <circle cx="77.5" cy="68" r="1.8" fill="#5a3a00" />
+        <path d="M30 33 Q34 42 44 46" fill="none" stroke="#dfe5ec" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M110 33 Q106 42 96 46" fill="none" stroke="#dfe5ec" strokeWidth="2.6" strokeLinecap="round" />
+        <rect x="27" y="29" width="6" height="7" rx="1.5" fill="#9aa3b0" />
+        <rect x="107" y="29" width="6" height="7" rx="1.5" fill="#9aa3b0" />
+        <rect x="3" y="24" width="24" height="12" rx="4" fill="url(#pbGrip)" stroke="#0c4a22" strokeWidth="1" />
+        <rect x="113" y="24" width="24" height="12" rx="4" fill="url(#pbGrip)" stroke="#0c4a22" strokeWidth="1" />
+        <rect x="24" y="21" width="3.5" height="18" rx="1.5" fill="#2bc060" stroke="#0c4a22" strokeWidth="0.8" />
+        <rect x="112.5" y="21" width="3.5" height="18" rx="1.5" fill="#2bc060" stroke="#0c4a22" strokeWidth="0.8" />
+        {[0, 1, 2, 3, 4].map((i: number) => (
+          <g key={i}>
+            <line x1={6 + i * 4} y1="25" x2={6 + i * 4} y2="35" stroke="#0c4a22" strokeOpacity="0.55" strokeWidth="1" />
+            <line x1={118 + i * 4} y1="25" x2={118 + i * 4} y2="35" stroke="#0c4a22" strokeOpacity="0.55" strokeWidth="1" />
+          </g>
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+function RolledPaper(props: { px: number }) {
+  return (
+    <svg width={props.px} height={props.px} viewBox="0 0 100 100" style={{ display: "block", pointerEvents: "none" }}>
+      <g transform="rotate(-24 50 50)">
+        <ellipse cx="52" cy="66" rx="36" ry="7" fill="#000000" fillOpacity="0.35" />
+        <rect x="14" y="36" width="68" height="28" rx="6" fill="#f3efe2" stroke="#2a2a2a" strokeWidth="2" />
+        <rect x="14" y="36" width="68" height="9" rx="4" fill="#ff5a1f" />
+        <rect x="14" y="42" width="68" height="3" fill="#e8401a" />
+        <line x1="20" y1="50" x2="66" y2="50" stroke="#9a9a9a" strokeWidth="1.6" />
+        <line x1="20" y1="55" x2="70" y2="55" stroke="#9a9a9a" strokeWidth="1.6" />
+        <line x1="20" y1="60" x2="62" y2="60" stroke="#9a9a9a" strokeWidth="1.6" />
+        <rect x="42" y="33" width="8" height="34" rx="1.5" fill="#c4141c" stroke="#5a0a0e" strokeWidth="1" />
+        <ellipse cx="82" cy="50" rx="7" ry="14" fill="#e6e1d2" stroke="#2a2a2a" strokeWidth="2" />
+        <ellipse cx="82" cy="50" rx="4.2" ry="9" fill="none" stroke="#8a8a8a" strokeWidth="1.4" />
+        <ellipse cx="82" cy="50" rx="1.8" ry="4" fill="#6a6a6a" />
+        <path d="M82 36 Q86 38 87 44" fill="none" stroke="#ff5a1f" strokeWidth="2.4" />
+      </g>
+    </svg>
+  );
+}
+
+/* ================= Component ================= */
+export default function PerpBoy({ previewPass = false, onLevelClear }: { previewPass?: boolean; onLevelClear?: (level: number) => void } = {}) {
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onLevelClearRef = useRef(onLevelClear);
+  onLevelClearRef.current = onLevelClear;
+  const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const gameRef = useRef<Game>(newGame(STAGES[0]));
+  const inputRef = useRef<Input>({ left: false, right: false, up: false, down: false, throwReq: false, axis: 0, steerMul: CTRL_SPEED });
+  const phaseRef = useRef<Phase>("start");
+  const soundRef = useRef<boolean>(true);
+  const musicRef = useRef<boolean>(true);
+  const audioRef = useRef<AudioContext | null>(null);
+  const musicBusRef = useRef<GainNode | null>(null);
+  const rideRootRef = useRef<HTMLDivElement | null>(null);
+  const rideRef = useRef<Record<string, { el: HTMLAudioElement; g: GainNode; an: AnalyserNode; ok: boolean }>>({}); // per-level gameplay tracks
+  const synthGainRef = useRef<GainNode | null>(null);   // Level 1 built-in 80s synth groove fader
+  const stageIdxRef = useRef<number>(0);
+  const endAtRef = useRef<number>(0);          // when the last Game Over / Level Clear screen appeared (700 ms Space/Enter debounce)
+  const restartArmRef = useRef<number>(0);     // first Restart tap during a run arms a 2.5 s "TAP AGAIN TO RESTART" window
+  const stingerPrimedRef = useRef<boolean>(false);
+  const noirRootRef = useRef<HTMLDivElement | null>(null);
+  const noirElRef = useRef<HTMLAudioElement | null>(null); // Dark Noir Bell: title / stage clear / game over / Top 5
+  const noirGainRef = useRef<GainNode | null>(null);   // Dark Noir track fader
+  const noirOkRef = useRef<boolean>(false);
+  const bgmRunRef = useRef<boolean>(false);   // the scheduler has started the music (so the iOS unlock touch must not pause it)
+  const duckRef = useRef<GainNode | null>(null);
+  const voiceRootRef = useRef<HTMLDivElement | null>(null);
+  const stingerRootRef = useRef<HTMLDivElement | null>(null);
+  const stingerElRef = useRef<HTMLAudioElement | null>(null);
+  const stingerAtRef = useRef<number>(2280);
+  const stingerPlayedRef = useRef<boolean>(false);
+  const stingerActiveRef = useRef<boolean>(false);
+  const voiceUnlockedRef = useRef<HTMLAudioElement[]>([]);
+  const voiceCurRef = useRef<HTMLAudioElement | null>(null);
+  const voiceTokenRef = useRef<number>(0);
+  const voiceCycleRef = useRef<number>(0);
+  const voicePlanRef = useRef<number[]>([]);
+  const voiceBagRef = useRef<number[]>([]);
+  const voiceRunNoRef = useRef<number>(0);
+  const voiceLastHairyRef = useRef<number>(0);
+  const voicePlanVolRef = useRef<number[]>([]);
+  const voiceGainRef = useRef<GainNode | null>(null);
+  const voiceSrcRef = useRef<Map<HTMLAudioElement, MediaElementAudioSourceNode>>(new Map());
+  const voicePendingRef = useRef<{ idx: number; t: number; vol: number }[]>([]);
+  const voiceHpRef = useRef<BiquadFilterNode | null>(null);
+  const sfxDipRef = useRef<GainNode | null>(null);
+  const voiceLastClipRef = useRef<number>(-1);
+  const voiceActiveRef = useRef<boolean>(false);
+  const voiceEndRef = useRef<number>(0);
+  const highRef = useRef<number>(0);
+  const [phase, setPhaseState] = useState<Phase>("start");
+  const [soundOn, setSoundOn] = useState<boolean>(true);
+  const [high, setHigh] = useState<number>(0);
+  const [stats, setStats] = useState<PlayStats>(() => loadStats());
+  const [initials, setInitials] = useState<string>(DEFAULT_INITIALS);
+  const [sel, setSel] = useState<number>(0);
+  const [showBoard, setShowBoard] = useState<boolean>(false);
+  const [restartArmed, setRestartArmed] = useState<boolean>(false);
+  const [stageIdx, setStageIdx] = useState<number>(0);
+  const titleUiRef = useRef<TitleUi>({ sel: 0, board: false });
+  const [scoreEntries, setScoreEntries] = useState<ScoreEntry[]>([]);
+  const [savedRun, setSavedRun] = useState<number>(-1);
+  const boardViewRef = useRef<BoardView>({ initials: DEFAULT_INITIALS, entries: [], savedRun: -1 });
+  useEffect(() => { titleUiRef.current = { sel, board: showBoard }; if (phaseRef.current === "start") { stageIdxRef.current = sel; gameRef.current = newGame(STAGES[sel]); setStageIdx(sel); } }, [sel, showBoard]);
+  const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
+  const [tilt, setTilt] = useState<number>(0);
+  const [fit, setFit] = useState<{ w: number; h: number }>({ w: W, h: H });
+
+  const setPhase = useCallback((p: Phase): void => { phaseRef.current = p; setPhaseState(p); }, []);
+  const setPrefs = useCallback((upd: (p: Prefs) => Prefs): void => {
+    setPrefsState((prev: Prefs) => {
+      const next = upd(prev);
+      savePrefs(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const p = loadPrefs();
+    setPrefsState(p);
+    const b = loadBest();
+    highRef.current = b;
+    setHigh(b);
+    setInitials(loadInitials());
+    setScoreEntries(loadScores());
+  }, []);
+  useEffect(() => {
+    boardViewRef.current = { initials, entries: scoreEntries, savedRun };
+  }, [initials, scoreEntries, savedRun]);
+  useEffect(() => {
+    // each new end screen starts unsaved, so the current run shows live under the dials' initials
+    if (phase === "clear" || phase === "over") setSavedRun(-1);
+  }, [phase]);
+  const bumpInitial = useCallback((slot: number, dir: number): void => {
+    setInitials((prev: string) => {
+      const base = cleanInitials(prev);
+      const next = base.slice(0, slot) + cycleChar(base[slot], dir) + base.slice(slot + 1);
+      saveInitials(next);
+      return next;
+    });
+  }, []);
+  const confirmInitials = useCallback((): void => {
+    const g = gameRef.current;
+    const run = Math.max(0, Math.floor(g ? g.score : 0));
+    const nm = cleanInitials(initials);
+    setScoreEntries((prev: ScoreEntry[]) => { const next = upsertScore(prev, nm, run); saveScores(next); return next; });
+    saveInitials(nm);
+    setSavedRun(run);
+  }, [initials]);
+
+  const unlock = useCallback((): void => {
+    try {
+      if (!audioRef.current) {
+        const w = window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+        const Ctor = w.AudioContext || w.webkitAudioContext;
+        if (Ctor) {
+          const ac = new Ctor();
+          const bus = ac.createGain();
+          bus.gain.setValueAtTime(0.0001, ac.currentTime);
+          // shared master limiter: music, SFX and voice all end up here, so stacked sounds never clip
+          const lim = ac.createDynamicsCompressor();
+          lim.threshold.setValueAtTime(-3, ac.currentTime);
+          lim.knee.setValueAtTime(6, ac.currentTime);
+          lim.ratio.setValueAtTime(12, ac.currentTime);
+          lim.attack.setValueAtTime(0.003, ac.currentTime);
+          lim.release.setValueAtTime(0.12, ac.currentTime);
+          lim.connect(ac.destination);
+          const duck = ac.createGain();
+          duck.gain.setValueAtTime(1, ac.currentTime);
+          duck.connect(lim);
+          bus.connect(duck);
+          duckRef.current = duck;
+          const sfxDip = ac.createGain();
+          sfxDip.gain.setValueAtTime(1, ac.currentTime);
+          sfxDip.connect(lim);
+          sfxDipRef.current = sfxDip;
+          sfxOutMap.set(ac, sfxDip);
+          const vg = ac.createGain();
+          vg.gain.setValueAtTime(MIX_VOICE, ac.currentTime);
+          vg.connect(lim);
+          voiceGainRef.current = vg;
+          const hp = ac.createBiquadFilter();
+          hp.type = "highpass";
+          hp.frequency.setValueAtTime(VOICE_HP_HZ, ac.currentTime);
+          hp.connect(vg);
+          voiceHpRef.current = hp;
+          audioRef.current = ac;
+          musicBusRef.current = bus;
+          // Level 1 synth groove fader (built-in Web Audio, 100% ours)
+          const sg = ac.createGain(); sg.gain.setValueAtTime(0, ac.currentTime); sg.connect(bus); synthGainRef.current = sg;
+          // per-level gameplay MP3s (musketeer = L3/L5 original Mint beat, bluegrass = L2, pogues = L4): each has its own fader into the SAME music bus -> duck -> limiter
+          try {
+            const rroot = rideRootRef.current;
+            const rels = rroot ? (Array.from(rroot.querySelectorAll("audio")) as HTMLAudioElement[]) : [];
+            rels.forEach((rel: HTMLAudioElement, i: number) => {
+              const key = RIDE_KEYS[i];
+              if (!key) return;
+              try {
+                const rsrc = ac.createMediaElementSource(rel);
+                const rg = ac.createGain(); rg.gain.setValueAtTime(0, ac.currentTime);
+                rsrc.connect(rg); rg.connect(bus);
+                const an = ac.createAnalyser(); an.fftSize = 256; rg.connect(an);
+                rel.loop = true; rel.preload = "auto";
+                rideRef.current[key] = { el: rel, g: rg, an, ok: true };
+                rel.muted = true;
+                const rp = rel.play();
+                const rdone = (): void => { try { rel.pause(); rel.currentTime = 0; } catch { /* element gone */ } rel.muted = false; };
+                if (rp && typeof rp.then === "function") rp.then(rdone, rdone); else rdone();
+              } catch { /* this track unavailable: the level falls back to the synth groove */ }
+            });
+          } catch { /* ride tracks unavailable */ }
+          // Dual-track music: Dark Noir Bell instrumental for the title / results / Top 5 screens. Each track has its own fader into the SAME
+          // music bus -> duckRef -> master limiter, so voice ducking (MIX_DUCK) still applies to whichever track is playing.
+          try {
+            const nroot = noirRootRef.current;
+            const nel = nroot ? (nroot.querySelector("audio") as HTMLAudioElement | null) : null;
+            if (nel) {
+              const nsrc = ac.createMediaElementSource(nel);
+              const ng = ac.createGain();
+              ng.gain.setValueAtTime(0, ac.currentTime); // silent until the scheduler fades it in
+              nsrc.connect(ng); ng.connect(bus);
+              nel.loop = true; nel.preload = "auto";
+              noirElRef.current = nel;
+              noirGainRef.current = ng;
+              noirOkRef.current = true;
+              nel.muted = true;
+              const np = nel.play();
+              const ndone = (): void => { if (!bgmRunRef.current) { try { nel.pause(); nel.currentTime = 0; } catch { /* element gone */ } } nel.muted = false; };
+              if (np && typeof np.then === "function") np.then(ndone, ndone); else ndone();
+            }
+          } catch { noirOkRef.current = false; }
+        }
+      }
+      const ac = audioRef.current;
+      if (ac && ac.state === "suspended") void ac.resume();
+    } catch {
+      audioRef.current = null;
+    }
+    // iPhone/Safari: touch each Toon Gremlin clip once inside a real tap so later entrance lines may play on their own.
+    try {
+      const root = voiceRootRef.current;
+      if (root) {
+        const els = Array.from(root.querySelectorAll("audio")) as HTMLAudioElement[];
+        for (const el of els) {
+          if (voiceUnlockedRef.current.indexOf(el) >= 0) continue;
+          voiceUnlockedRef.current.push(el);
+          el.preload = "auto";
+          el.muted = true;
+          const pr = el.play();
+          const done = (): void => { try { el.pause(); el.currentTime = 0; } catch { /* element gone */ } el.muted = false; };
+          if (pr && typeof pr.then === "function") pr.then(done, done); else done();
+        }
+      }
+    } catch { /* voice unlock unavailable */ }
+    // iPhone/Safari: prime the 12/21 stinger element inside the first real tap too, so it can fire on its own near the finish
+    try {
+      const sroot = stingerRootRef.current;
+      const sel0 = sroot ? (sroot.querySelector("audio") as HTMLAudioElement | null) : null;
+      if (sel0 && !stingerPrimedRef.current && !stingerActiveRef.current) {
+        stingerPrimedRef.current = true;
+        sel0.preload = "auto";
+        sel0.muted = true;
+        const sp = sel0.play();
+        const sdone = (): void => { if (!stingerActiveRef.current) { try { sel0.pause(); sel0.currentTime = 0; } catch { /* element gone */ } sel0.muted = false; } };
+        if (sp && typeof sp.then === "function") sp.then(sdone, sdone); else sdone();
+      }
+    } catch { /* stinger unlock unavailable */ }
+  }, []);
+  const duckTo = useCallback((v: number, secs: number): void => {
+    const ac = audioRef.current;
+    if (!ac) return;
+    try {
+      const now = ac.currentTime;
+      // music ducks to v; arcade SFX dip to MIX_SFX_DIP whenever the music is ducked, and recover together
+      const targets: { n: GainNode | null; v: number }[] = [{ n: duckRef.current, v }, { n: sfxDipRef.current, v: v < 1 ? MIX_SFX_DIP : 1 }];
+      for (const x of targets) {
+        if (!x.n) continue;
+        x.n.gain.cancelScheduledValues(now);
+        x.n.gain.setValueAtTime(x.n.gain.value, now);
+        x.n.gain.linearRampToValueAtTime(x.v, now + secs);
+      }
+    } catch { /* audio unavailable */ }
+  }, []);
+  const stopVoice = useCallback((): void => {
+    voiceTokenRef.current += 1;
+    voicePendingRef.current = [];
+    voiceActiveRef.current = false;
+    const el = voiceCurRef.current;
+    voiceCurRef.current = null;
+    if (el) { try { el.pause(); el.currentTime = 0; } catch { /* element gone */ } }
+    // the 12/21 stinger stops too (Game Over, Level Clear, Restart, Mute)
+    if (stingerActiveRef.current || stingerElRef.current) {
+      stingerActiveRef.current = false;
+      const se = stingerElRef.current;
+      if (se) { try { se.pause(); se.currentTime = 0; } catch { /* element gone */ } }
+    }
+    duckTo(1, 0.25);
+  }, [duckTo]);
+  const playVoice = useCallback((idx: number, rate: number = 1, vol: number = 1): boolean => {
+    const root = voiceRootRef.current;
+    if (!root || !soundRef.current || voiceActiveRef.current) return false;
+    const els = root.querySelectorAll("audio");
+    const el = els.length > idx ? (els[idx] as HTMLAudioElement) : null;
+    if (!el) return false;
+    const token = voiceTokenRef.current + 1;
+    voiceTokenRef.current = token;
+    const finish = (): void => {
+      if (voiceTokenRef.current !== token || !voiceActiveRef.current) return;
+      voiceCurRef.current = null;
+      voiceActiveRef.current = false;
+      voiceEndRef.current = performance.now();
+      duckTo(1, DUCK_OUT_S);
+    };
+    try {
+      voiceCurRef.current = el;
+      voiceActiveRef.current = true;
+      el.muted = false;
+      el.volume = 1;
+      // voice level through Web Audio (MIX_VOICE), just below the arcade SFX (HTMLMediaElement.volume caps at 1.0); works on iOS once the context is unlocked
+      const ac = audioRef.current;
+      const vg = voiceGainRef.current;
+      if (ac && vg && !voiceSrcRef.current.has(el)) {
+        try { voiceSrcRef.current.set(el, ac.createMediaElementSource(el)); } catch { /* already routed or unsupported */ }
+      }
+      const srcNode = voiceSrcRef.current.get(el);
+      const hp = voiceHpRef.current;
+      if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* keep default output */ } }
+      if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * (VOICE_TRIM[idx] || 1) * vol, ac.currentTime);
+      voiceLastClipRef.current = idx;
+      el.currentTime = 0;
+      // character voice speed: slower playback also drops the pitch (older / croakier)
+      const pe = el as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
+      pe.preservesPitch = false; pe.webkitPreservesPitch = false; pe.mozPreservesPitch = false;
+      el.playbackRate = rate;
+      el.onended = finish;
+      noteVoicePlayed(idx, vol);
+      duckTo(MIX_DUCK, DUCK_IN_S);
+      const pr = el.play();
+      if (pr && typeof pr.catch === "function") pr.catch(finish);
+      window.setTimeout(finish, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500);
+      return true;
+    } catch {
+      finish();
+      return false;
+    }
+  }, [duckTo]);
+  const planRunVoices = useCallback((): void => {
+    // per-run ad-break bookkeeping only; the statements themselves come from the persistent 6-statement shuffle bag (drawLine) at each old-guy trigger
+    beginVoiceRun();
+    voiceRunNoRef.current += 1;
+    voiceCycleRef.current = 0;
+    voicePlanRef.current = [];
+    voicePlanVolRef.current = [];
+    voiceBagRef.current = [];
+    voiceLastHairyRef.current = voiceRunNoRef.current;
+  }, []);
+  const onManEnter = useCallback((n: number): void => {
+    // each old guy seen takes the NEXT statement from the 6-statement bag; Hairy Legs (statement 0) plays at full volume once per ad-break cycle and at half volume otherwise;
+    // the first old guy of a run pulls Hairy Legs forward when the full-volume signature line is still unused. Only the newest pending line is kept.
+    const line = drawLine(n <= 1 && !hairyFullVolUsedSinceAd);
+    const idx = takeFor(line);
+    const vol = line === 0 ? (hairyFullVolUsedSinceAd ? HAIRY_HALF_VOL : HAIRY_FULL_VOL) : 1;
+    voicePendingRef.current = [{ idx, t: performance.now(), vol }];
+  }, []);
+  const pumpVoice = useCallback((): void => {
+    if (voicePendingRef.current.length === 0 || voiceActiveRef.current) return;
+    const now = performance.now();
+    // drop stale lines (older than 1.2 s) and keep only the newest one
+    const fresh = voicePendingRef.current.filter((p: { idx: number; t: number; vol: number }): boolean => now - p.t <= VOICE_STALE_MS);
+    voicePendingRef.current = fresh.length > 0 ? [fresh[fresh.length - 1]] : [];
+    if (voicePendingRef.current.length === 0) return;
+    if (now - voiceEndRef.current < VOICE_GAP_MS) return; // short breather between lines
+    const next = voicePendingRef.current.shift();
+    if (next) playVoice(next.idx, VOICE_RATE, next.vol);
+  }, [playVoice]);
+  const sfx = useCallback((n: SoundName): void => {
+    const ac = audioRef.current;
+    if (!soundRef.current || !ac) return;
+    try { playSound(ac, n); } catch { /* audio unavailable */ }
+  }, []);
+  const resetInput = useCallback((): void => {
+    const i = inputRef.current;
+    i.left = false; i.right = false; i.up = false; i.down = false; i.throwReq = false; i.axis = 0;
+    setTilt(0);
+  }, []);
+  const blurActive = (): void => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && typeof el.blur === "function") el.blur();
+  };
+  const startGame = useCallback((idx?: number, continued?: boolean): void => {
+    const li = clamp(Math.floor(typeof idx === "number" ? idx : stageIdxRef.current), 0, STAGES.length - 1);
+    stageIdxRef.current = li; setStageIdx(li); setSel(li);
+    restartArmRef.current = 0; setRestartArmed(false); setShowBoard(false);
+    unlock();
+    resetInput();
+    stopVoice();
+    voiceCycleRef.current = 0;
+    voicePendingRef.current = [];
+    voiceEndRef.current = 0;
+    planRunVoices();
+    gameRef.current = newGame(STAGES[li]);
+    stingerAtRef.current = STAGES[li].stinger ? 2180 + Math.random() * 200 : 1e9;
+    stingerPlayedRef.current = false;
+    stingerActiveRef.current = false;
+    const stEl = stingerElRef.current;
+    if (stEl) { try { stEl.pause(); stEl.currentTime = 0; } catch { /* element gone */ } }
+    setSavedRun(-1);
+    setPhase("playing");
+    if (!continued) setStats(recordPlay());
+    sfx("start");
+  }, [unlock, resetInput, setPhase, sfx, stopVoice, planRunVoices]);
+  // Safe Restart: during an active run the first R / Restart tap only arms "TAP AGAIN TO RESTART" for 2.5 s
+  const requestRestart = useCallback((): void => {
+    const ph = phaseRef.current;
+    if (ph === "playing" || ph === "paused") {
+      const now = performance.now();
+      if (restartArmRef.current > 0 && now - restartArmRef.current < 2500) { startGame(stageIdxRef.current); return; }
+      restartArmRef.current = now; setRestartArmed(true);
+      window.setTimeout(() => { if (restartArmRef.current > 0 && performance.now() - restartArmRef.current >= 2490) { restartArmRef.current = 0; setRestartArmed(false); } }, 2510);
+      return;
+    }
+    if (ph === "clear" || ph === "over") { if (performance.now() - endAtRef.current < 700) return; }
+    startGame(ph === "start" ? titleUiRef.current.sel : stageIdxRef.current);
+  }, [startGame]);
+  // end screens: Level Clear -> next level (Level 5 -> title), Game Over -> same level again (700 ms debounce so the scoreboard is never skipped)
+  const advance = useCallback((): void => {
+    const ph = phaseRef.current;
+    if (ph === "clear" || ph === "over") {
+      if (performance.now() - endAtRef.current < 700) return;
+      if (ph === "clear") {
+        if (stageIdxRef.current < STAGES.length - 1) startGame(stageIdxRef.current + 1, true);
+        else { stopVoice(); setSel(0); stageIdxRef.current = 0; gameRef.current = newGame(STAGES[0]); setStageIdx(0); setPhase("start"); }
+      } else startGame(stageIdxRef.current);
+      return;
+    }
+    if (ph === "start") startGame(titleUiRef.current.sel);
+  }, [startGame, stopVoice, setPhase]);
+  const goMenu = useCallback((): void => {
+    if (phaseRef.current !== "clear" && phaseRef.current !== "over") return;
+    stopVoice(); resetInput();
+    gameRef.current = newGame(STAGES[stageIdxRef.current]); setSel(stageIdxRef.current); setPhase("start");
+  }, [stopVoice, resetInput, setPhase]);
+  const togglePause = useCallback((): void => {
+    if (phaseRef.current === "playing") { resetInput(); setPhase("paused"); }
+    else if (phaseRef.current === "paused") setPhase("playing");
+  }, [resetInput, setPhase]);
+  const toggleSound = useCallback((): void => {
+    unlock();
+    soundRef.current = !soundRef.current;
+    setSoundOn(soundRef.current);
+    if (!soundRef.current) stopVoice();
+  }, [unlock, stopVoice]);
+  const requestThrow = useCallback((): void => {
+    unlock();
+    if (phaseRef.current === "playing") inputRef.current.throwReq = true;
+  }, [unlock]);
+
+  // X-playable ad / sponsor intermission hook: call window.__pepiboyAdBreakReset() when an ad break ends so the next run gets its one full-volume Hairy Legs
+  useEffect(() => {
+    const w = window as unknown as { __pepiboyAdBreakReset?: () => void };
+    w.__pepiboyAdBreakReset = resetAdBreakHairyFlag;
+    return () => { if (w.__pepiboyAdBreakReset === resetAdBreakHairyFlag) delete w.__pepiboyAdBreakReset; };
+  }, []);
+
+  // Fit the 384x480 street into the space left between the top bar and the thumb dock.
+  useEffect(() => {
+    const el = stageBoxRef.current;
+    if (!el) return;
+    const measure = (): void => {
+      const r = el.getBoundingClientRect();
+      const s = Math.max(0.3, Math.min(r.width / W, r.height / H));
+      setFit({ w: Math.floor(W * s), h: Math.floor(H * s) });
+    };
+    measure();
+    const RO = (window as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+    let ro: ResizeObserver | null = null;
+    if (RO) { ro = new RO(() => measure()); ro.observe(el); }
+    window.addEventListener("resize", measure);
+    return () => { if (ro) ro.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+
+  // ONE music manager: Dark Noir Bell on title / menus / Top 10 / end screens; per-level gameplay track while riding (L1 synth groove, L2 bluegrass,
+  // L3 + L5 12/21 CB instrumental, L4 pogues punk). Switch = outgoing fades to silence and pauses FIRST, then the incoming fades in (no overlap).
+  useEffect(() => {
+    let running = false;
+    let lastTry = 0;
+    let level = -1;
+    let mode = "";
+    let fadeT0 = 0;
+    let inAt = 0;
+    let pendingIn = false;
+    let synthOn = false; let step = 0; let next = 0;
+    let playSince = 0; let heard = false;
+    let l5Game: Game | null = null; // the Level 5 run the musketeer track is currently following (a new run = restart / retry)
+    const l5Factor = (): number => { const g5 = gameRef.current; return g5.stage.id === 5 ? l5BgmFactor(g5.py, g5.length) : 1; };
+    const fadeTo = (gn: GainNode | null, v: number, secs: number, acx: AudioContext): void => {
+      if (!gn) return;
+      const now = acx.currentTime;
+      gn.gain.cancelScheduledValues(now);
+      gn.gain.setValueAtTime(gn.gain.value, now);
+      if (secs <= 0) gn.gain.setValueAtTime(v, now); else gn.gain.linearRampToValueAtTime(v, now + secs);
+    };
+    const ensurePlaying = (el: HTMLAudioElement | null): void => {
+      if (!el) return;
+      try { el.loop = true; const pr = el.play(); if (pr && typeof pr.catch === "function") pr.catch(() => { /* retried next tick */ }); } catch { /* retried next tick */ }
+    };
+    const MODES: string[] = ["menu", "synth", "musketeer", "bluegrass", "pogues"];
+    const gainOf = (m: string): GainNode | null => m === "menu" ? (noirOkRef.current ? noirGainRef.current : null) : m === "synth" ? synthGainRef.current : (rideRef.current[m] ? rideRef.current[m].g : null);
+    const elOf = (m: string): HTMLAudioElement | null => m === "menu" ? (noirOkRef.current ? noirElRef.current : null) : m === "synth" ? null : (rideRef.current[m] ? rideRef.current[m].el : null);
+    const id = window.setInterval(() => {
+      const ac = audioRef.current;
+      const bus = musicBusRef.current;
+      if (!ac || !bus) return;
+      const want = soundRef.current && musicRef.current && ac.state === "running";
+      if (want && !running) {
+        running = true; mode = "";
+        bgmRunRef.current = true;
+        bus.gain.cancelScheduledValues(ac.currentTime);
+        bus.gain.setValueAtTime(0.0001, ac.currentTime);
+        level = -1;
+        lastTry = performance.now();
+      } else if (!want && running) {
+        running = false; synthOn = false;
+        bgmRunRef.current = false;
+        for (const m of MODES) { const el = elOf(m); if (el) { try { el.pause(); } catch { /* element gone */ } } }
+        bus.gain.cancelScheduledValues(ac.currentTime);
+        bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), ac.currentTime);
+        bus.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.15);
+      }
+      if (!running) return;
+      const ph = phaseRef.current;
+      const isRide = ph === "playing" || ph === "paused";
+      const nowMs = performance.now();
+      const wantLevel = isRide ? BGM_PLAY_LEVEL : BGM_FULL_LEVEL;
+      if (wantLevel !== level) {
+        level = wantLevel;
+        const now = ac.currentTime;
+        bus.gain.cancelScheduledValues(now);
+        if (bus.gain.value <= 0.0002) { bus.gain.setValueAtTime(0.0001, now); bus.gain.exponentialRampToValueAtTime(0.16 * MIX_MUSIC * MIX_MASTER * level, now + 1.2); }
+        else { bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now); bus.gain.linearRampToValueAtTime(0.16 * MIX_MUSIC * MIX_MASTER * level, now + BGM_LEVEL_RAMP_S); }
+      }
+      let wantMode = "menu";
+      if (isRide) {
+        const k = gameRef.current.stage.bgm;
+        const tr = rideRef.current[k];
+        wantMode = k !== "synth" && tr && tr.ok ? k : "synth";
+      }
+      const OUT_S = BGM_SWITCH_S * 0.45;
+      if (wantMode !== mode) {
+        const first = mode === "";
+        mode = wantMode; fadeT0 = nowMs; pendingIn = true; inAt = first ? nowMs : nowMs + OUT_S * 1000 + 30;
+        for (const m of MODES) if (m !== mode) fadeTo(gainOf(m), 0, first ? 0 : OUT_S, ac);
+        fadeTo(gainOf(mode), 0, 0, ac);
+        if (mode !== "synth") synthOn = false;
+        playSince = 0; heard = false;
+        lastTry = nowMs;
+        l5Game = gameRef.current;
+      }
+      const inEl = elOf(mode), inG = gainOf(mode);
+      if (pendingIn && nowMs >= inAt) {
+        pendingIn = false;
+        for (const m of MODES) { if (m === mode) continue; const el = elOf(m); if (el && !el.paused) { try { el.pause(); } catch { /* element gone */ } } fadeTo(gainOf(m), 0, 0, ac); }
+        if (mode !== "menu" && mode !== "synth" && inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } } // each run's level track starts from the top
+        if (inEl && inEl.paused) ensurePlaying(inEl);
+        if (mode === "synth") { synthOn = true; step = 0; next = ac.currentTime + 0.05; }
+        fadeTo(inG, mode === "synth" ? 1 : mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN, mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
+      }
+      // Level 5 (Chaos Street) only: the 12/21 instrumental fader follows the ride progress (whisper -> agreed volume). Levels 1-4 never enter this branch.
+      if (mode === "musketeer" && !pendingIn && isRide && inG && gameRef.current.stage.id === 5 && nowMs >= inAt + 300) {
+        const g5 = gameRef.current;
+        if (g5 !== l5Game) { // Level 5 restarted / retried while the track kept running: start the track again from the top, quietly
+          l5Game = g5;
+          if (inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } }
+        }
+        const goal = BGM_GAIN * l5BgmFactor(g5.py, g5.length);
+        const cur = inG.gain.value;
+        if (Math.abs(goal - cur) > 0.0004) {
+          const nowT = ac.currentTime;
+          inG.gain.cancelScheduledValues(nowT);
+          inG.gain.setValueAtTime(cur, nowT);
+          inG.gain.linearRampToValueAtTime(goal, nowT + (Math.abs(goal - cur) > 0.2 ? 0.3 : 0.06));
+        }
+      }
+      // safety: everything except the active track is paused + silent once the switch has finished
+      if (!pendingIn && nowMs - fadeT0 >= BGM_SWITCH_S * 1000 + 60) {
+        for (const m of MODES) {
+          if (m === mode) continue;
+          const el = elOf(m), gn = gainOf(m);
+          if (el && !el.paused) { try { el.pause(); } catch { /* element gone */ } }
+          if (gn && gn.gain.value !== 0) fadeTo(gn, 0, 0, ac);
+        }
+      }
+      if (!pendingIn && inEl && inEl.paused && inEl.readyState >= 2 && nowMs - lastTry > 400) { lastTry = nowMs; ensurePlaying(inEl); }
+      if (synthOn && synthGainRef.current) {
+        if (next < ac.currentTime - 0.25) next = ac.currentTime + 0.02;
+        while (next < ac.currentTime + 0.14) {
+          try { musicStep(ac, synthGainRef.current, step, next); } catch { /* audio unavailable */ }
+          step = (step + 1) % 64;
+          next += MUSIC_STEP;
+        }
+      }
+      // silence check on level MP3s (a cross-origin MediaElementSource would be muted): fall back to the synth groove
+      const tr = rideRef.current[mode];
+      if (tr && !pendingIn) {
+        if (!tr.el.paused && !tr.el.ended && tr.el.readyState >= 3) {
+          if (playSince === 0) playSince = nowMs;
+          if (!heard && nowMs - playSince > 1500) {
+            const buf = new Uint8Array(tr.an.fftSize);
+            tr.an.getByteTimeDomainData(buf);
+            let mx = 0;
+            for (let i = 0; i < buf.length; i++) mx = Math.max(mx, Math.abs(buf[i] - 128));
+            if (mx > 0) heard = true;
+            else if (nowMs - playSince > 5000) { tr.ok = false; try { tr.el.pause(); } catch { /* element gone */ } }
+          }
+        } else playSince = 0;
+      }
+    }, 25);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // title music: the very first tap / key anywhere unlocks audio so Dark Noir Bell plays on the title screen (the first tap is not consumed by START)
+  useEffect(() => {
+    const first = (): void => { unlock(); };
+    window.addEventListener("pointerdown", first, true);
+    window.addEventListener("touchend", first, true);
+    window.addEventListener("keydown", first, true);
+    return () => { window.removeEventListener("pointerdown", first, true); window.removeEventListener("touchend", first, true); window.removeEventListener("keydown", first, true); };
+  }, [unlock]);
+
+  useEffect(() => {
+    const cvs = canvasRef.current;
+    if (!cvs) return;
+    const ctx = cvs.getContext("2d");
+    if (!ctx) return;
+    const spr = buildSprites();
+    let raf = 0;
+    let last = performance.now();
+    const frame = (now: number): void => {
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      const g = gameRef.current;
+      const ph = phaseRef.current;
+      if (ph === "playing") {
+        const ev = update(g, inputRef.current, dt, sfx);
+        if (g.voiceQ.length > 0) { const vq = g.voiceQ; g.voiceQ = []; for (const n of vq) onManEnter(n); }
+        takeShout(g, voiceActiveRef.current, soundRef.current, (clip, vol) => playVoice(clip, 1, vol));
+        if (g.shoutQ.length === 0 && g.foilQ.length > 0) {
+          if (!soundRef.current) g.foilQ.shift();
+          else if (!voiceActiveRef.current) {
+            const cue = g.foilQ[0];
+            const idx = cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX;
+            if (playVoice(idx, 1, 1.12)) g.foilQ.shift();
+          }
+        }
+        if (g.shoutQ.length === 0 && g.foilQ.length === 0 && g.fellaQ.length > 0 && !voiceActiveRef.current && performance.now() - voiceEndRef.current >= VOICE_GAP_MS) {
+          if (!soundRef.current) { g.fellaQ.shift(); voiceEndRef.current = performance.now(); }
+          else if (playVoice(g.fellaQ[0], 1, 1)) g.fellaQ.shift();
+        }
+        pumpVoice();
+        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length && !voiceActiveRef.current && voicePendingRef.current.length === 0 && g.foilQ.length === 0 && g.shoutQ.length === 0 && g.fellaQ.length === 0) {
+          const sroot = stingerRootRef.current;
+          const sel = sroot ? (sroot.querySelector("audio") as HTMLAudioElement | null) : null;
+          if (sel && soundRef.current) {
+            stingerPlayedRef.current = true;
+            stingerElRef.current = sel;
+            try {
+              const ac = audioRef.current;
+              const vg = voiceGainRef.current;
+              if (ac && vg && !voiceSrcRef.current.has(sel)) {
+                try { voiceSrcRef.current.set(sel, ac.createMediaElementSource(sel)); } catch { /* already routed */ }
+              }
+              const srcNode = voiceSrcRef.current.get(sel);
+              const hp = voiceHpRef.current;
+              if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* default output */ } }
+              if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * 1.15, ac.currentTime);
+              sel.muted = false;
+              sel.currentTime = 0;
+              stingerActiveRef.current = true;
+              voiceActiveRef.current = true;
+              duckTo(MIX_DUCK, DUCK_IN_S);
+              const done = (): void => {
+                if (!stingerActiveRef.current) return;
+                stingerActiveRef.current = false;
+                voiceActiveRef.current = false;
+                voiceEndRef.current = performance.now();
+                duckTo(1, DUCK_OUT_S);
+              };
+              sel.onended = done;
+              const pr = sel.play();
+              if (pr && typeof pr.catch === "function") pr.catch(done);
+              window.setTimeout(done, ((isFinite(sel.duration) && sel.duration > 0 ? sel.duration : 3) * 1000) + 800);
+            } catch { stingerPlayedRef.current = true; }
+          } // muted: the stinger is NOT consumed (it can still fire if sound comes back on before the finish)
+        }
+        if (ev) {
+          setStats(recordFinish(g.score, g.stage.id, ev === "clear" && g.stage.id === STAGES.length));
+          if (ev === "clear" && onLevelClearRef.current) onLevelClearRef.current(g.stage.id);
+          if (g.score > highRef.current) { highRef.current = g.score; g.newHigh = true; setHigh(g.score); saveBest(g.score); }
+          resetInput();
+          endAtRef.current = performance.now();
+          restartArmRef.current = 0; setRestartArmed(false);
+          setPhase(ev);
+        }
+        if (ev) stopVoice();
+      } else if (ph === "start") {
+        attract(g, dt);
+      } else if (ph !== "paused") {
+        g.time += dt;
+        updateFx(g, dt);
+      }
+      render(ctx, g, phaseRef.current, spr, highRef.current, now / 1000, boardViewRef.current, titleUiRef.current);
+      const pph = phaseRef.current;
+      if ((pph === "playing" || pph === "paused") && restartArmRef.current > 0 && now - restartArmRef.current < 2500) {
+        ctx.fillStyle = "rgba(120,10,20,0.82)"; ctx.fillRect(0, 150, W, 40);
+        txt(ctx, "TAP AGAIN TO RESTART", W / 2, 162, "#ffffff", 16, "center", "#400000");
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [sfx, setPhase, resetInput, onManEnter, pumpVoice, stopVoice]);
+
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent): void => {
+      const k = e.key.toLowerCase();
+      const i = inputRef.current;
+      const ph = phaseRef.current;
+      if (k === " " || k.indexOf("arrow") === 0) e.preventDefault();
+      unlock();
+      if (k === "arrowleft" || k === "a") i.left = true;
+      else if (k === "arrowright" || k === "d") i.right = true;
+      else if (k === "arrowup" || k === "w") i.up = true;
+      else if (k === "arrowdown" || k === "s") i.down = true;
+      else if (k === " " || k === "enter") {
+        if (e.repeat) return;
+        if (ph === "playing") i.throwReq = true;
+        else if (ph === "paused") togglePause();
+        else advance();
+      } // FINAL MINT: no 1-5 level-jump keys on the title (frens play straight through from Level 1)
+      else if (k === "p") togglePause();
+      else if (k === "r") { if (!e.repeat) requestRestart(); }
+      else if (k === "m") toggleSound();
+    };
+    const onUp = (e: KeyboardEvent): void => {
+      const k = e.key.toLowerCase();
+      const i = inputRef.current;
+      if (k === " ") e.preventDefault();
+      if (k === "arrowleft" || k === "a") i.left = false;
+      else if (k === "arrowright" || k === "d") i.right = false;
+      else if (k === "arrowup" || k === "w") i.up = false;
+      else if (k === "arrowdown" || k === "s") i.down = false;
+    };
+    const onBlur = (): void => resetInput();
+    const onVis = (): void => { if (document.hidden && phaseRef.current === "playing") togglePause(); };
+    window.addEventListener("keydown", onDown);
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("keydown", onDown);
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [unlock, advance, requestRestart, togglePause, toggleSound, resetInput]);
+
+  const hold = (key: HoldKey) => ({
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>): void => { e.preventDefault(); e.stopPropagation(); unlock(); inputRef.current[key] = true; },
+    onPointerUp: (e: PointerEvent<HTMLButtonElement>): void => { e.stopPropagation(); inputRef.current[key] = false; },
+    onPointerLeave: (): void => { inputRef.current[key] = false; },
+    onPointerCancel: (): void => { inputRef.current[key] = false; },
+    onTouchStart: (e: { stopPropagation: () => void }): void => { e.stopPropagation(); },
+    onTouchEnd: (e: { stopPropagation: () => void }): void => { e.stopPropagation(); },
+    onMouseDown: (e: { stopPropagation: () => void }): void => { e.stopPropagation(); },
+    onMouseUp: (e: { stopPropagation: () => void }): void => { e.stopPropagation(); },
+    onClick: (e: { preventDefault: () => void; stopPropagation: () => void }): void => { e.preventDefault(); e.stopPropagation(); },
+  });
+
+  // Steering surface: BARS = direct horizontal thumb position; 1+4 = arrow tap zones + centre rocker.
+  const steerAt = (e: PointerEvent<HTMLDivElement>): void => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    let a = 0;
+    if (prefs.mode === "bars") {
+      a = axisFrom(x - r.width / 2, r.width / 2, CTRL_RATIO);
+    } else {
+      const zone = r.width * 0.27;
+      if (x < zone) a = -1;
+      else if (x > r.width - zone) a = 1;
+      else a = axisFrom(x - r.width / 2, r.width / 2 - zone, CTRL_RATIO);
+    }
+    inputRef.current.axis = a;
+    setTilt(a);
+  };
+  const steerEnd = (): void => { inputRef.current.axis = 0; setTilt(0); };
+  const steerProps = {
+    onPointerDown: (e: PointerEvent<HTMLDivElement>): void => {
+      e.preventDefault(); unlock();
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture unavailable */ }
+      steerAt(e);
+    },
+    onPointerMove: (e: PointerEvent<HTMLDivElement>): void => { if (e.buttons !== 0 || e.pointerType === "touch") steerAt(e); },
+    onPointerUp: steerEnd,
+    onPointerCancel: steerEnd,
+    onLostPointerCapture: steerEnd,
+  };
+
+
+
+  const lh = prefs.lh;
+  const dock = DOCK_M;
+  const noSelect: CSSProperties = { touchAction: "none", userSelect: "none", WebkitUserSelect: "none" };
+  const small: CSSProperties = {
+    ...noSelect,
+    background: theme.fill.secondary,
+    color: theme.text.primary,
+    border: "1px solid " + theme.border.default,
+    borderRadius: theme.radius.md,
+    fontFamily: theme.font.family,
+    fontSize: 12,
+    fontWeight: 700,
+    padding: "0 12px",
+    minHeight: 44,
+    minWidth: 44,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  };
+  const pill = (color: string): CSSProperties => ({
+    ...noSelect,
+    position: "absolute",
+    bottom: 8,
+    background: "rgba(8,10,18,0.62)",
+    color: color,
+    border: "1.5px solid " + color,
+    borderRadius: 8,
+    fontFamily: theme.font.family,
+    fontWeight: 700,
+    fontSize: 12,
+    letterSpacing: "0.04em",
+    padding: "6px 12px",
+    cursor: "pointer",
+    lineHeight: 1,
+  });
+  // Option 2: bold red / green translucent corner arcade tabs for ▼ BRAKE / ▲ FAST (overlay on the street only — deck height unchanged).
+  const arcadeTab = (kind: "brake" | "fast"): CSSProperties => ({
+    ...pill(kind === "brake" ? "#ff6b6b" : "#5cf59a"),
+    bottom: 9,
+    fontWeight: 900,
+    fontSize: 16,
+    letterSpacing: "0.06em",
+    padding: "11px 18px",
+    border: "2.5px solid " + (kind === "brake" ? "#ff6b6b" : "#5cf59a"),
+    borderRadius: 10,
+    ...(kind === "brake"
+      ? { background: "rgba(120,14,20,0.72)", color: "#ffd9d9", boxShadow: "0 0 14px rgba(255,70,70,0.75), inset 0 0 10px rgba(255,70,70,0.35)", textShadow: "0 0 6px rgba(255,90,90,0.9)" }
+      : { background: "rgba(10,90,40,0.72)", color: "#d9ffe8", boxShadow: "0 0 14px rgba(62,224,122,0.75), inset 0 0 10px rgba(62,224,122,0.35)", textShadow: "0 0 6px rgba(80,240,140,0.9)" }),
+  });
+  const dockBtn = (on: boolean): CSSProperties => ({
+    ...noSelect,
+    background: on ? "rgba(255,210,63,0.12)" : "#1b212c",
+    color: on ? "#ffd23f" : "#e8ecf2",
+    border: "1px solid " + (on ? "#ffd23f" : "#3a4452"),
+    borderRadius: 10,
+    fontFamily: theme.font.family,
+    fontSize: 11,
+    fontWeight: 600,
+    padding: "6px 0",
+    width: 52,
+    cursor: "pointer",
+    lineHeight: 1.25,
+  });
+  const overlayLabel = phase === "start" ? (showBoard ? "" : "START LEVEL " + (sel + 1)) : phase === "paused" ? "RESUME" : phase === "over" ? "PLAY AGAIN" : phase === "clear" ? (stageIdx < STAGES.length - 1 ? "NEXT: LEVEL " + (stageIdx + 2) + " ▶" : "BACK TO TITLE") : "";
+  const onScoreboard = phase === "over" || phase === "clear" || (phase === "start" && showBoard);
+  const clearedAll = phase === "clear" && stageIdx >= STAGES.length - 1 ? true : phase === "start" && stats.clearedAll;
+  const shareScore = phase === "over" || phase === "clear" ? Math.floor(gameRef.current.score) : stats.lastScore;
+  const shareLevel = phase === "over" || phase === "clear" ? gameRef.current.stage.id : stats.lastLevel;
+  const tweetUrl = shareTweetUrl(shareScore, shareLevel, clearedAll);
+  const linkBtn: CSSProperties = {
+    ...noSelect,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 36,
+    padding: "0 12px",
+    borderRadius: 10,
+    border: "2px solid #ffd23f",
+    background: "rgba(10,16,32,0.92)",
+    color: "#ffd23f",
+    fontFamily: theme.font.family,
+    fontWeight: 800,
+    fontSize: 11,
+    letterSpacing: "0.04em",
+    textDecoration: "none",
+    textAlign: "center",
+  };
+  const overlayTop = phase === "clear" || phase === "over" ? "76.5%" : "72%";
+  const puckShift = tilt * (dock * 0.18);
+
+  const steeringDock = (
+    <div
+      {...steerProps}
+      style={{
+        ...noSelect,
+        width: prefs.mode === "bars" ? dock : undefined,
+        maxWidth: prefs.mode === "bars" ? dock : dock * 1.5,
+        minWidth: dock,
+        height: dock,
+        flex: prefs.mode === "bars" ? "0 0 auto" : "1 1 0",
+        boxSizing: "border-box",
+        borderRadius: 14,
+        border: "2px solid #3ee07a",
+        background: "#0c1210",
+        boxShadow: "inset 0 0 18px rgba(62,224,122,0.12)",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        position: "relative",
+        cursor: "grab",
+        overflow: "hidden",
+      }}
+    >
+      {prefs.mode === "bars" ? (
+        <>
+          <BmxBars tilt={tilt} px={dock * 0.92} />
+          <div style={{ color: "#c8d0dc", fontSize: 9, fontWeight: 700, letterSpacing: "0.08em", marginTop: 2, fontFamily: theme.font.family }}>BMX BARS</div>
+        </>
+      ) : (
+        <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 6px", boxSizing: "border-box" }}>
+          <div style={{ width: "25%", height: "74%", borderRadius: "14px 4px 4px 14px", background: tilt < -0.5 ? "#1f6a3c" : "#14301f", border: "1.5px solid #3ee07a", display: "flex", alignItems: "center", justifyContent: "center", color: "#3ee07a", fontSize: dock * 0.2 }}>◀</div>
+          <div style={{ flex: 1, height: "60%", margin: "0 5px", borderRadius: 10, background: "#101814", border: "1px solid #2a5a3a", position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ width: dock * 0.34, height: dock * 0.34, borderRadius: "50%", border: "3px solid #3ee07a", background: "radial-gradient(circle at 35% 35%, #2a3a30, #0c1210)", transform: "translateX(" + puckShift.toFixed(1) + "px)" }} />
+            <div style={{ position: "absolute", bottom: 3, color: "#c8d0dc", fontSize: 9, fontWeight: 700, fontFamily: theme.font.family }}>1+4</div>
+          </div>
+          <div style={{ width: "25%", height: "74%", borderRadius: "4px 14px 14px 4px", background: tilt > 0.5 ? "#1f6a3c" : "#14301f", border: "1.5px solid #3ee07a", display: "flex", alignItems: "center", justifyContent: "center", color: "#3ee07a", fontSize: dock * 0.2 }}>▶</div>
+        </div>
+      )}
+    </div>
+  );
+  const throwBtn = (
+    <button
+      aria-label="Throw paper"
+      onPointerDown={(e: PointerEvent<HTMLButtonElement>): void => { e.preventDefault(); requestThrow(); }}
+      style={{
+        ...noSelect,
+        width: dock,
+        height: dock,
+        flex: "0 0 auto",
+        borderRadius: "50%",
+        border: "4px solid #ffcc1a",
+        background: "radial-gradient(circle at 40% 35%, #2c3442, #161b24)",
+        boxShadow: "0 0 0 2px #1a1206, 0 4px 14px rgba(0,0,0,0.45)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 0,
+        cursor: "pointer",
+      }}
+    >
+      <RolledPaper px={dock * 0.78} />
+    </button>
+  );
+  const midCol = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
+      <button style={dockBtn(false)} onClick={() => { setPrefs((p: Prefs) => ({ ...p, mode: p.mode === "bars" ? "pad" : "bars" })); blurActive(); }}>
+        {prefs.mode === "bars" ? "BARS" : "1+4"}<br /><span style={{ opacity: 0.65 }}>{prefs.mode === "bars" ? "1+4" : "BARS"}</span>
+      </button>
+      <button style={dockBtn(lh)} onClick={() => { setPrefs((p: Prefs) => ({ ...p, lh: !p.lh })); blurActive(); }}>
+        ⇄ LH<br /><span style={{ opacity: 0.8 }}>{lh ? "ON" : "OFF"}</span>
+      </button>
+    </div>
+  );
+
+  return (
+    <div style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, height: "clamp(560px, 100dvh, 940px)", padding: "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 40px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
+      <div style={{ width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", minHeight: 0 }}>
+        <div ref={rideRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{RIDE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} />)}</div>
+        <div ref={noirRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={NOIR_CLIP.src} label={NOIR_CLIP.label} /></div>
+        <div ref={stingerRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={STINGER_CLIP.src} label={STINGER_CLIP.label} /></div>
+        <div ref={voiceRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{VOICE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} />)}</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 6, flex: "0 0 auto" }}>
+          <div style={{ fontWeight: 800, fontSize: 12, letterSpacing: "0.04em", lineHeight: 1.15, color: "#c78cff", maxWidth: 170 }}>
+            PERP BOY — L{STAGES[stageIdx].id}: {STAGES[stageIdx].name}
+            {previewPass && <div style={{ color: "#ffd23f", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>PRIVATE PREVIEW PASS</div>}
+            <div style={{ color: theme.text.secondary, fontSize: 10, fontWeight: 500, letterSpacing: 0 }}>Best {high.toLocaleString("en-US")}</div>
+            <div style={{ color: "#8d93a3", fontSize: 9, fontWeight: 700, letterSpacing: "0.08em", marginTop: 2 }}>PLAYS {stats.plays.toLocaleString("en-US")} · CLEARS {stats.clears.toLocaleString("en-US")}</div>
+          </div>
+          <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
+            {(phase === "clear" || phase === "over") && <button style={small} onClick={() => { goMenu(); blurActive(); }}>Menu</button>}
+            <button style={small} onClick={() => { toggleSound(); blurActive(); }}>{soundOn ? "Sound" : "Muted"}</button>
+            <button style={{ ...small, ...(restartArmed ? { background: "#7a0a14", color: "#ffffff", border: "1px solid #ff6b6b" } : {}) }} onClick={() => { requestRestart(); blurActive(); }}>{restartArmed ? "Tap again" : "Restart"}</button>
+          </div>
+        </div>
+
+        <div ref={stageBoxRef} style={{ flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ position: "relative", width: fit.w, height: fit.h, border: "1px solid " + theme.border.default, borderRadius: theme.radius.md, overflow: "hidden", lineHeight: 0 }}>
+            <canvas
+              ref={canvasRef}
+              width={W}
+              height={H}
+              style={{ ...noSelect, width: "100%", height: "100%", display: "block", imageRendering: "pixelated" }}
+            />
+            {phase === "playing" && (
+              <>
+                <button {...hold("down")} style={{ ...arcadeTab("brake"), ...(lh ? { right: 8 } : { left: 8 }) }}>▼ BRAKE</button>
+                <button {...hold("up")} style={{ ...arcadeTab("fast"), ...(lh ? { left: 8 } : { right: 8 }) }}>▲ FAST</button>
+              </>
+            )}
+            {(phase === "clear" || phase === "over") && (() => {
+              const stop = (e: { stopPropagation: () => void; preventDefault: () => void }): void => { e.stopPropagation(); e.preventDefault(); };
+              const pct = (v: number, total: number): string => ((v / total) * 100).toFixed(3) + "%";
+              const dialW = 54; const dialH = 76; const gap = 9; const okW = 58; const okH = 46;
+              const totalW = dialW * 3 + okW + gap * 3;
+              const x0 = (W - totalW) / 2;
+              const y0 = 268;
+              const chars = cleanInitials(initials).split("");
+              const saved = savedRun >= 0;
+              return (
+                <div
+                  onPointerDown={stop}
+                  onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); }}
+                  style={{ ...noSelect, position: "absolute", left: pct(x0, W), top: pct(y0, H), width: pct(totalW, W), height: pct(dialH, H), display: "flex", alignItems: "flex-start", gap: pct(gap, totalW), lineHeight: 1, touchAction: "manipulation" }}
+                >
+                  {[0, 1, 2].map((slot: number) => (
+                    <div key={slot} style={{ width: pct(dialW, totalW), height: "100%", boxSizing: "border-box", borderRadius: 9, background: "rgba(10,16,32,0.92)", border: "2px solid #ffd23f", boxShadow: "0 0 10px rgba(255,210,63,0.55), inset 0 0 8px rgba(255,210,63,0.12)", display: "flex", flexDirection: "column", alignItems: "stretch", overflow: "hidden" }}>
+                      <button aria-label={"Next letter " + (slot + 1)} onPointerDown={stop} onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); bumpInitial(slot, 1); }}
+                        style={{ ...noSelect, flex: "1 1 0", border: "none", background: "transparent", color: "#ffe27a", fontSize: 13, padding: 0, cursor: "pointer", textShadow: "0 0 6px rgba(255,210,63,0.8)" }}>▲</button>
+                      <div style={{ flex: "1.3 1 0", display: "flex", alignItems: "center", justifyContent: "center", color: "#ffffff", fontFamily: theme.pixel, fontSize: 20, textShadow: "2px 2px 0 #000, 0 0 8px rgba(255,255,255,0.5)" }}>{chars[slot]}</div>
+                      <button aria-label={"Previous letter " + (slot + 1)} onPointerDown={stop} onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); bumpInitial(slot, -1); }}
+                        style={{ ...noSelect, flex: "1 1 0", border: "none", background: "transparent", color: "#ffe27a", fontSize: 13, padding: 0, cursor: "pointer", textShadow: "0 0 6px rgba(255,210,63,0.8)" }}>▼</button>
+                    </div>
+                  ))}
+                  <button aria-label="Save initials" onPointerDown={stop} onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); confirmInitials(); }}
+                    style={{ ...noSelect, width: pct(okW, totalW), height: pct(okH, dialH), marginTop: pct((dialH - okH) / 2, dialH), boxSizing: "border-box", borderRadius: 9, background: saved ? "#b8ffd2" : "#3ee07a", color: "#05230f", border: "2px solid #b8ffd2", boxShadow: "0 0 10px rgba(62,224,122,0.6)", fontFamily: theme.font.family, fontWeight: 800, fontSize: saved ? 11 : 17, padding: 0, cursor: "pointer" }}>
+                    {saved ? "SAVED!" : "OK"}
+                  </button>
+
+                </div>
+              );
+            })()}
+            {/* FINAL MINT: the 1-5 level-picker buttons are removed from the title so frens always start at Level 1 */}
+            {phase === "start" && (
+              <div style={{ position: "absolute", left: 0, right: 0, top: showBoard ? "58.5%" : "86%", display: "flex", justifyContent: "center", lineHeight: 1.2 }}>
+                <button onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); setShowBoard(!showBoard); blurActive(); }}
+                  style={{ ...noSelect, minHeight: 44, background: "rgba(10,16,32,0.9)", color: "#ffd23f", border: "2px solid #ffd23f", borderRadius: 10, fontFamily: theme.font.family, fontWeight: 800, fontSize: 13, padding: "0 16px", cursor: "pointer" }}>
+                  {showBoard ? "◀ BACK" : "🏆 TOP 10"}
+                </button>
+              </div>
+            )}
+            {overlayLabel !== "" && (
+              <div style={{ position: "absolute", left: 0, right: 0, top: overlayTop, display: "flex", justifyContent: "center", lineHeight: 1.2 }}>
+                <button
+                  style={{ ...noSelect, background: "#f5f7fa", color: "#111418", border: "none", borderRadius: 12, fontFamily: theme.font.family, fontWeight: 800, fontSize: 18, letterSpacing: "0.06em", padding: "12px 0", width: "62%", cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" }}
+                  onClick={() => { if (phase === "paused") togglePause(); else advance(); blurActive(); }}
+                >
+                  {overlayLabel}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {onScoreboard && !previewPass && (
+          <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+            <a href={tweetUrl} target="_blank" rel="noopener noreferrer" style={linkBtn}>SHARE SCORE ON X</a>
+            {TIP_JAR_URL !== "" && <a href={TIP_JAR_URL} target="_blank" rel="noopener noreferrer" style={linkBtn}>BUY PERP BOY A PINT 🍺</a>}
+          </div>
+        )}
+        <div style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          {steeringDock}
+          {midCol}
+          {throwBtn}
+        </div>
+      </div>
+    </div>
+  );
+}
