@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import PerpBoy from "../ui/PerpBoy";
-import { claimPass, readSession, reportLevelClear, startPlay, stripPassFromUrl } from "./api";
+import { claimPass, claimPublicDrop, readSession, reportLevelClear, startPlay, stripPassFromUrl } from "./api";
 import { outOfPlaysTweetUrl } from "../share";
 import LegalFooter from "../ui/LegalFooter";
 import type { GateReason } from "./api";
@@ -66,8 +66,17 @@ export function PreviewApp() {
           return;
         }
       }
-      const session = await readSession();
+      let session = await readSession();
       if (stop) return;
+      const isDrop = window.location.pathname.replace(/\/$/, "") === "/play" || new URLSearchParams(window.location.search).get("drop") === "x";
+      if (!token && isDrop && session.role === "none") {
+        const drop = await claimPublicDrop();
+        if (stop) return;
+        if (!drop.ok && drop.reason === "paused") { setReason("paused"); setReady(true); return; }
+        if (!drop.ok) { setReason("busy"); setReady(true); return; }
+        session = await readSession();
+        if (stop) return;
+      }
       if (session.role === "owner") setReason("owner");
       else if (session.role === "tester" && (session.expired || session.status === "expired")) setReason(session.outOfPlays ? "outofplays" : "complete");
       else if (session.role === "tester" && session.status === "revoked") setReason("revoked");
@@ -81,6 +90,8 @@ export function PreviewApp() {
   }, []);
 
   if (!ready) return <GateCard title="PERP BOY" body="Checking your invite…" />;
+  if (reason === "paused") return <GateCard title="PUBLIC X DROP PAUSED" body="Public X Drop paused — private invite pass required. Ask the creator on X for your private invite link." />;
+  if (reason === "busy") return <GateCard title="PERP BOY IS BUSY" body="Too many plays were claimed from this connection just now. Give it a little while, then tap the link again." />;
   if (reason === "claimed") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview link is locked to the first phone that opened it. A forwarded link cannot be played." />;
   if (reason === "complete") return <GateCard title="PRIVATE PREVIEW COMPLETE — THANKS FOR TESTING PERP BOY!" body="This pass has finished its 5-level playthrough and will not start again." />;
   if (reason === "expired") return <GateCard title="THIS INVITE HAS EXPIRED" body="The link was not opened in time. Ask for a fresh pass." />;
@@ -109,7 +120,8 @@ export function PreviewApp() {
 }
 
 interface MadePass { id: string; token: string }
-interface PassRow { id: string; status: string; levelsCompleted: number; createdAt: string; playsUsed: number; maxPlays: number }
+interface DropInfo { enabled: boolean; claimed: number; lastHour: number }
+interface PassRow { label?: string | null; id: string; status: string; levelsCompleted: number; createdAt: string; playsUsed: number; maxPlays: number }
 
 function linkFor(token: string): string {
   return window.location.origin + "/?pass=" + token;
@@ -126,6 +138,22 @@ export function HostApp() {
   const [passes, setPasses] = useState<PassRow[]>([]);
   const [fresh, setFresh] = useState<MadePass[]>([]);
   const [note, setNote] = useState("");
+  const [drop, setDrop] = useState<DropInfo | null>(null);
+
+  async function loadDrop() {
+    const res = await fetch("/api/host/public-drop", { credentials: "include" });
+    if (res.ok) setDrop(await res.json() as DropInfo);
+  }
+
+  async function toggleDrop() {
+    const res = await fetch("/api/host/public-drop", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: !(drop?.enabled ?? true) }),
+    });
+    if (res.ok) setDrop(await res.json() as DropInfo);
+  }
 
   async function load() {
     const res = await fetch("/api/host/passes", { credentials: "include" });
@@ -133,6 +161,7 @@ export function HostApp() {
     const data = await res.json() as { passes: PassRow[] };
     setPasses(data.passes || []);
     setAuthed(true);
+    void loadDrop();
   }
 
   useEffect(() => {
@@ -208,6 +237,15 @@ export function HostApp() {
     <div style={{ ...frame, alignItems: "stretch", justifyContent: "flex-start" }}>
       <div style={{ width: "min(720px, 100%)", margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.06em" }}>PERP BOY HOST</div>
+        <div data-testid="public-drop" style={{ background: "#121826", border: "2px solid " + (drop?.enabled === false ? "#ff6b6b" : "#5cf59a"), borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ fontWeight: 800, letterSpacing: "0.06em" }}>PUBLIC X DROP: <span style={{ color: drop?.enabled === false ? "#ff8a8a" : "#5cf59a" }}>{drop ? (drop.enabled ? "ON" : "OFF") : "…"}</span></div>
+            <button onClick={() => void toggleDrop()} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: "none", background: drop?.enabled === false ? "#5cf59a" : "#ff6b6b", color: "#07090f", fontWeight: 800 }}>{drop?.enabled === false ? "TURN ON" : "TURN OFF"}</button>
+          </div>
+          <div style={{ wordBreak: "break-all", fontSize: 14, color: "#ffd23f" }}>{window.location.origin + "/play"}</div>
+          <button onClick={() => void copy(window.location.origin + "/play")} style={{ minHeight: 44, borderRadius: 10, border: "2px solid #ffd23f", background: "transparent", color: "#ffd23f", fontWeight: 800 }}>COPY PUBLIC LINK</button>
+          <div style={{ color: "#c5cad6", fontSize: 13 }}>Claimed: {drop?.claimed ?? 0} public passes ({drop?.lastHour ?? 0} in the last hour) · 5 plays each, one per phone</div>
+        </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {[1, 5, 10].map((n) => (
             <button key={n} onClick={() => void mint(n)} style={{ minHeight: 44, padding: "0 12px", borderRadius: 10, border: "2px solid #ffd23f", background: "#10141c", color: "#ffd23f", fontWeight: 800 }}>MAKE {n}</button>
@@ -251,6 +289,7 @@ function linkForSafe(token: string): string {
 
 function labelStatus(p: PassRow): string {
   const plays = " · Plays " + p.playsUsed + "/" + p.maxPlays;
+  if (p.label) return p.label + " · " + (p.status === "active" ? "Active" : p.status === "revoked" ? "Revoked" : "Done") + plays;
   if (p.status === "unused") return "Unused · " + p.maxPlays + " plays";
   if (p.status === "active") return "Active — Level " + Math.min(5, p.levelsCompleted + 1) + "/5" + plays;
   if (p.status === "expired") return "Expired" + plays;

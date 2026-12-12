@@ -11,6 +11,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
 const UNUSED_DAYS = 7;
 const COOKIE = "perp_pass";
+const PUBLIC_LABEL = "Public X Drop";
+const DROP_PLAYS = 5;
+const DROP_PER_IP_PER_HOUR = 5;
+const DROP_GLOBAL_PER_HOUR = 1000;
 
 function ownerPin() {
   return process.env.ADMIN_PASSWORD?.trim() ?? "";
@@ -129,6 +133,7 @@ function publicPass(row) {
     levelsCompleted: Number(row.levels_completed),
     playsUsed: Number(row.plays_used),
     maxPlays: Number(row.max_plays),
+    label: row.label || null,
     createdAt: row.created_at,
     claimedAt: row.claimed_at,
     expiresAt: row.expires_at,
@@ -141,6 +146,27 @@ async function passIdFromCookie(req) {
 }
 
 const fails = new Map();
+
+async function dropEnabled() {
+  const rows = await sql("select value from app_settings where name = 'public_drop_enabled'");
+  return rows.length === 0 ? true : rows[0].value !== "false";
+}
+
+function clientIp(req) {
+  const cf = String(req.headers["cf-connecting-ip"] || "").trim();
+  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return cf || xff || req.socket.remoteAddress || "local";
+}
+
+async function ipHash(req) {
+  const key = await cookieKey();
+  return createHmac("sha256", key).update("public-drop-ip:" + clientIp(req)).digest("hex").slice(0, 32);
+}
+
+async function dropStats() {
+  const rows = await sql("select count(*)::int as claimed, count(*) filter (where created_at > now() - interval '1 hour')::int as last_hour from passes where label = $1", [PUBLIC_LABEL]);
+  return { claimed: Number(rows[0]?.claimed ?? 0), lastHour: Number(rows[0]?.last_hour ?? 0) };
+}
 
 async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/session") {
@@ -186,6 +212,34 @@ async function handleApi(req, res, url) {
     }
     const cookie = sign({ r: "pass", id: pass.id, d: device }, key);
     return json(res, 200, { ok: true, status: "active", levelsCompleted: 0, playsUsed: Number(claimed[0].plays_used), maxPlays: Number(claimed[0].max_plays) }, writeCookie(req, cookie));
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/public-drop/claim") {
+    const key = await cookieKey();
+    const existing = unsign(readCookie(req, COOKIE), key);
+    if (existing?.r === "owner") return json(res, 200, { ok: true, owner: true });
+    // a device that already holds a real pass resumes it: re-tapping /play never mints extra plays
+    if (existing?.r === "pass") {
+      const session = await sessionFrom(req);
+      if (session.role === "tester") {
+        return json(res, 200, { ok: true, resumed: true, status: session.status, levelsCompleted: session.levelsCompleted, playsUsed: session.playsUsed, maxPlays: session.maxPlays });
+      }
+    }
+    if (!(await dropEnabled())) return json(res, 200, { ok: false, reason: "paused" });
+    const hash = await ipHash(req);
+    const id = b64url(randomBytes(12));
+    const token = b64url(randomBytes(32));
+    const device = b64url(randomBytes(32));
+    const made = await sql(
+      `insert into passes (id, token_hash, status, levels_completed, device_secret, claimed_at, expires_at, max_plays, label, claim_ip_hash)
+       select $1::text, $2::text, 'active', 0, $3::text, now(), now() + interval '30 days', $4::int, $5::text, $6::text
+       where (select count(*) from passes where label = $5::text and claim_ip_hash = $6::text and created_at > now() - interval '1 hour') < $7::int
+         and (select count(*) from passes where label = $5::text and created_at > now() - interval '1 hour') < $8::int
+       returning id, plays_used, max_plays`,
+      [id, sha256(token), device, DROP_PLAYS, PUBLIC_LABEL, hash, DROP_PER_IP_PER_HOUR, DROP_GLOBAL_PER_HOUR],
+    );
+    if (!made[0]) return json(res, 429, { ok: false, reason: "rate_limited" });
+    return json(res, 200, { ok: true, status: "active", levelsCompleted: 0, playsUsed: Number(made[0].plays_used), maxPlays: Number(made[0].max_plays) }, writeCookie(req, sign({ r: "pass", id, d: device }, key)));
   }
 
   if (req.method === "POST" && url.pathname === "/api/pass/progress") {
@@ -270,8 +324,21 @@ async function handleApi(req, res, url) {
 
   if (req.method === "GET" && url.pathname === "/api/host/passes") {
     await expireStale();
-    const rows = await sql("select id, status, levels_completed, plays_used, max_plays, created_at, claimed_at, expires_at from passes order by created_at desc");
+    const rows = await sql("select id, status, levels_completed, plays_used, max_plays, label, created_at, claimed_at, expires_at from passes order by created_at desc limit 300");
     return json(res, 200, { passes: rows.map(publicPass) });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/host/public-drop") {
+    return json(res, 200, { enabled: await dropEnabled(), ...(await dropStats()), link: publicOrigin(req) + "/play" });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/host/public-drop") {
+    const next = typeof body.enabled === "boolean" ? body.enabled : !(await dropEnabled());
+    await sql(
+      "insert into app_settings (name, value, updated_at) values ('public_drop_enabled', $1, now()) on conflict (name) do update set value = excluded.value, updated_at = now()",
+      [next ? "true" : "false"],
+    );
+    return json(res, 200, { enabled: next, ...(await dropStats()), link: publicOrigin(req) + "/play" });
   }
 
   if (req.method === "POST" && url.pathname === "/api/host/revoke") {
@@ -344,12 +411,12 @@ function publicOrigin(req) {
   return proto + "://" + host;
 }
 
-async function serveIndex(req, res, file) {
+async function serveIndex(req, res, file, canonicalPath = "/") {
   const origin = publicOrigin(req);
   let html = await readFile(file, "utf8");
   html = html.split(GROK_ORIGIN).join(origin);
   if (!html.includes('property="og:url"')) {
-    html = html.replace("</head>", '    <meta property="og:url" content="' + origin + '/" />\n    <meta property="og:site_name" content="PERP BOY" />\n  </head>');
+    html = html.replace("</head>", '    <meta property="og:url" content="' + origin + canonicalPath + '" />\n    <meta property="og:site_name" content="PERP BOY" />\n  </head>');
   }
   const body = Buffer.from(html, "utf8");
   res.writeHead(200, {
@@ -361,6 +428,10 @@ async function serveIndex(req, res, file) {
 }
 
 async function serveStatic(req, res, url) {
+  if (url.pathname === "/play" || url.pathname === "/play/" || (url.pathname === "/" && url.searchParams.get("drop") === "x")) {
+    await serveIndex(req, res, path.join(dist, "index.html"), "/play");
+    return;
+  }
   const decoded = decodeURIComponent(url.pathname);
   const rel = path.normalize(decoded).replace(/^(\.\.(\/|\\|$))+/, "");
   let file = path.join(dist, rel === path.sep ? "index.html" : rel);

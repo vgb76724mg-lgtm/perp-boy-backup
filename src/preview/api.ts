@@ -1,4 +1,4 @@
-export type GateReason = "locked" | "claimed" | "expired" | "complete" | "revoked" | "play" | "owner" | "outofplays";
+export type GateReason = "locked" | "claimed" | "expired" | "complete" | "revoked" | "play" | "owner" | "outofplays" | "paused" | "busy";
 
 export interface SessionState {
   role: "none" | "owner" | "tester";
@@ -54,6 +54,20 @@ export async function claimPass(token: string): Promise<{ ok: boolean; reason?: 
     return await res.json() as { ok: boolean; reason?: string; playsUsed?: number; maxPlays?: number };
   } catch {
     return { ok: false, reason: "locked" };
+  }
+}
+
+export async function claimPublicDrop(): Promise<{ ok: boolean; reason?: string; playsUsed?: number; maxPlays?: number }> {
+  try {
+    const res = await fetch("/api/public-drop/claim", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    return await res.json() as { ok: boolean; reason?: string; playsUsed?: number; maxPlays?: number };
+  } catch {
+    return { ok: false, reason: "network" };
   }
 }
 
