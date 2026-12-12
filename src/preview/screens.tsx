@@ -3,6 +3,7 @@ import type { CSSProperties, FormEvent } from "react";
 import PerpBoy from "../ui/PerpBoy";
 import { claimPass, readSession, reportLevelClear, startPlay, stripPassFromUrl } from "./api";
 import { outOfPlaysTweetUrl } from "../share";
+import LegalFooter from "../ui/LegalFooter";
 import type { GateReason } from "./api";
 
 const frame: CSSProperties = {
@@ -23,6 +24,7 @@ function GateCard({ title, body }: { title: string; body: string }) {
         <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.08em", fontSize: 22, lineHeight: 1.35 }}>{title}</div>
         <p style={{ color: "#c5cad6", fontSize: 14, lineHeight: 1.5 }}>{body}</p>
       </div>
+      <LegalFooter />
     </div>
   );
 }
@@ -36,6 +38,7 @@ function OutOfPlays({ used, max }: { used: number; max: number }) {
         <p style={{ color: "#c5cad6", fontSize: 14, lineHeight: 1.5 }}>Your {max}-play preview pass is spent! Hit up the creator on X for a fresh link.</p>
         <a href={outOfPlaysTweetUrl(max)} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", marginTop: 8, minHeight: 48, lineHeight: "48px", padding: "0 20px", borderRadius: 10, background: "#ffd23f", color: "#07090f", fontWeight: 800, textDecoration: "none" }}>SHARE TO X</a>
       </div>
+      <LegalFooter />
     </div>
   );
 }

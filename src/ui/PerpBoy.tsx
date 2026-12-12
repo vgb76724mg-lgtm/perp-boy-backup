@@ -7,6 +7,7 @@ import { loadStats, recordFinish, recordPlay } from "../stats";
 import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX } from "../audio/catalog";
+import LegalFooter from "./LegalFooter";
 import {
   BGM_FULL_LEVEL,
   BGM_GAIN,
@@ -1213,6 +1214,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           {throwBtn}
         </div>
       </div>
+      <LegalFooter />
     </div>
   );
 }
