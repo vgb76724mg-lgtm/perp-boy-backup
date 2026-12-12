@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import type { PointerEvent, CSSProperties } from "react";
 import { theme } from "./theme";
 import { TIP_JAR_URL } from "../config";
-import { shareTweetUrl } from "../share";
+import { shareTweetUrl, followShareTweetUrl } from "../share";
 import { loadStats, recordFinish, recordPlay } from "../stats";
 import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
@@ -168,7 +168,7 @@ function RolledPaper(props: { px: number }) {
 }
 
 /* ================= Component ================= */
-export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays }: { previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number } } = {}) {
+export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop }: { publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
   const onPlayStartRef = useRef(onPlayStart);
   onPlayStartRef.current = onPlayStart;
   const playPendingRef = useRef(false);
@@ -1122,8 +1122,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 6, flex: "0 0 auto" }}>
           <div style={{ fontWeight: 800, fontSize: 12, letterSpacing: "0.04em", lineHeight: 1.15, color: "#c78cff", maxWidth: 170 }}>
             PERP BOY — L{STAGES[stageIdx].id}: {STAGES[stageIdx].name}
-            {previewPass && <div style={{ color: "#ffd23f", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>PRIVATE PREVIEW PASS</div>}
-            {previewPass && plays && <div data-testid="play-badge" style={{ color: plays.used >= plays.max ? "#ff6b6b" : "#5cf59a", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>{plays.used <= 0 ? plays.max + " PLAYS ON THIS PASS" : plays.used >= plays.max ? "LAST PLAY " + plays.used + "/" + plays.max : "PLAY " + plays.used + "/" + plays.max}</div>}
+            {previewPass && <div style={{ color: "#ffd23f", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>{publicDrop ? "PUBLIC ARCADE PASS" : "PRIVATE PREVIEW PASS"}</div>}
+            {previewPass && plays && plays.unlimited && <div data-testid="play-badge" style={{ display: "inline-block", background: "#ffd166", color: "#0b0907", borderRadius: 999, padding: "2px 8px", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2, boxShadow: "0 0 8px rgba(255,183,3,0.6)" }}>VIP FOLLOWER · UNLIMITED</div>}
+            {previewPass && plays && !plays.unlimited && <div data-testid="play-badge" style={{ color: plays.used >= plays.max ? "#ff6b6b" : "#5cf59a", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>{plays.used <= 0 ? plays.max + " PLAYS ON THIS PASS" : plays.used >= plays.max ? "LAST PLAY " + plays.used + "/" + plays.max : "PLAY " + plays.used + "/" + plays.max}</div>}
             <div style={{ color: theme.text.secondary, fontSize: 10, fontWeight: 500, letterSpacing: 0 }}>Best {high.toLocaleString("en-US")}</div>
             <div style={{ color: "#8d93a3", fontSize: 9, fontWeight: 700, letterSpacing: "0.08em", marginTop: 2 }}>PLAYS {stats.plays.toLocaleString("en-US")} · CLEARS {stats.clears.toLocaleString("en-US")}</div>
           </div>
@@ -1202,6 +1203,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           </div>
         </div>
 
+        {onScoreboard && previewPass && follow && plays?.unlimited && (
+          <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+            <a data-testid="share-score-game" href={followShareTweetUrl(follow.handle, follow.pinnedPostUrl, Math.max(shareScore, high))} target="_blank" rel="noopener noreferrer" style={linkBtn}>SHARE SCORE ON X</a>
+          </div>
+        )}
         {onScoreboard && !previewPass && (
           <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
             <a href={tweetUrl} target="_blank" rel="noopener noreferrer" style={linkBtn}>SHARE SCORE ON X</a>

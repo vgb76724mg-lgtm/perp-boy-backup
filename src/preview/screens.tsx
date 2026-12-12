@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import PerpBoy from "../ui/PerpBoy";
-import { claimPass, claimPublicDrop, readSession, reportLevelClear, startPlay, stripPassFromUrl } from "./api";
-import { outOfPlaysTweetUrl } from "../share";
+import { claimPass, claimPublicDrop, readSession, reportLevelClear, startPlay, stripPassFromUrl, unlockFollow } from "./api";
+import { outOfPlaysTweetUrl, followUrl, followShareTweetUrl } from "../share";
+import { loadBest } from "../game/engine";
 import LegalFooter from "../ui/LegalFooter";
 import type { GateReason } from "./api";
 
@@ -29,7 +30,26 @@ function GateCard({ title, body }: { title: string; body: string }) {
   );
 }
 
-function OutOfPlays({ used, max }: { used: number; max: number }) {
+/** "23H 59M" until the next free-play refill (never negative). */
+function resetIn(nextResetAt: string, now: number): string {
+  const ms = Math.max(0, new Date(nextResetAt).getTime() - now);
+  const mins = Math.ceil(ms / 60000);
+  return Math.floor(mins / 60) + "H " + String(mins % 60).padStart(2, "0") + "M";
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const t = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(t);
+  }, [active]);
+  return now;
+}
+
+function OutOfPlays({ used, max, nextResetAt, publicDrop }: { used: number; max: number; nextResetAt?: string; publicDrop?: boolean }) {
+  const now = useNow(Boolean(nextResetAt));
+  const showReset = Boolean(publicDrop && nextResetAt);
   return (
     <div style={frame}>
       <div style={{ maxWidth: 420, textAlign: "center" }}>
@@ -37,6 +57,95 @@ function OutOfPlays({ used, max }: { used: number; max: number }) {
         <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.1em", fontSize: 16, margin: "6px 0 14px" }}>{used} / {max} USED</div>
         <p style={{ color: "#c5cad6", fontSize: 14, lineHeight: 1.5 }}>Your {max}-play preview pass is spent! Hit up the creator on X for a fresh link.</p>
         <a href={outOfPlaysTweetUrl(max)} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", marginTop: 8, minHeight: 48, lineHeight: "48px", padding: "0 20px", borderRadius: 10, background: "#ffd23f", color: "#07090f", fontWeight: 800, textDecoration: "none" }}>SHARE TO X</a>
+        {showReset && <div data-testid="reset-note" style={{ color: "#8d93a3", fontSize: 12, letterSpacing: "0.06em", marginTop: 14 }}>{max} FRESH FREE PLAYS IN {resetIn(nextResetAt as string, now)}</div>}
+      </div>
+      <LegalFooter />
+    </div>
+  );
+}
+
+const GOLD = "#ffd166";
+const GOLD_DEEP = "#ffb703";
+
+/** FOLLOW · PLAY FREE!! Noir Gold arcade marquee shown to public-drop players who spent their free plays. */
+function FollowOverlay({ handle, max, nextResetAt, onUnlocked }: { handle: string; max: number; nextResetAt?: string; onUnlocked: () => void }) {
+  const now = useNow(Boolean(nextResetAt));
+  const [state, setState] = useState<"idle" | "verifying" | "done">("idle");
+  const [fallback, setFallback] = useState(false);
+  const [error, setError] = useState("");
+  const clicked = useRef(false);
+  const away = useRef(false);
+  const busy = useRef(false);
+
+  const unlock = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setError("");
+    const res = await unlockFollow();
+    busy.current = false;
+    if (res.ok && res.unlimited) {
+      setState("done");
+      window.setTimeout(onUnlocked, 1800);
+    } else {
+      setState("verifying");
+      setError("Could not unlock just now. Tap the green button again.");
+    }
+  }, [onUnlocked]);
+
+  useEffect(() => {
+    const away_ = () => { if (clicked.current) away.current = true; };
+    const back = () => {
+      if (!clicked.current || !away.current || document.visibilityState === "hidden") return;
+      away.current = false;
+      void unlock();
+    };
+    const vis = () => { if (document.visibilityState === "hidden") away_(); else back(); };
+    window.addEventListener("blur", away_);
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("focus", back);
+    return () => { window.removeEventListener("blur", away_); window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", vis); };
+  }, [unlock]);
+
+  function onFollowClick() {
+    clicked.current = true;
+    setState((s) => (s === "idle" ? "verifying" : s));
+    window.setTimeout(() => setFallback(true), 2500);
+  }
+
+  const [beat, setBeat] = useState<"a" | "b">("a");
+  useEffect(() => {
+    const timer = window.setInterval(() => setBeat((b) => (b === "a" ? "b" : "a")), 900);
+    return () => window.clearInterval(timer);
+  }, []);
+  const wrap: CSSProperties = { ...frame, background: "#0b0907", position: "fixed", inset: 0, zIndex: 50, padding: 16, boxSizing: "border-box" };
+  const card: CSSProperties = { width: "min(380px, 100%)", boxSizing: "border-box", textAlign: "center", background: "#14100a", border: "3px solid " + GOLD, borderRadius: 18, padding: "22px 16px", display: "flex", flexDirection: "column", gap: 12 };
+  const bigBtn: CSSProperties = { display: "block", minHeight: 56, lineHeight: 1.25, padding: "10px 12px", borderRadius: 12, border: "none", background: "linear-gradient(180deg, " + GOLD + ", " + GOLD_DEEP + ")", color: "#0b0907", fontWeight: 900, fontSize: 15, letterSpacing: "0.05em", textDecoration: "none", boxSizing: "border-box", cursor: "pointer", fontFamily: "inherit" };
+  const greenBtn: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "center", gap: 10, height: 72, padding: "0 12px", borderRadius: 14, fontWeight: 900, fontSize: 22, letterSpacing: "0.05em", textDecoration: "none", boxSizing: "border-box", cursor: "pointer", fontFamily: "inherit", color: "#031a0a", border: "3px solid #bbf7d0", transition: "background 0.45s ease, box-shadow 0.45s ease, color 0.45s ease" };
+
+  return (
+    <div style={wrap} data-testid="follow-overlay">
+      <div className="follow-marquee" style={card}>
+        {state === "done" ? (
+          <>
+            <div data-testid="vip-unlocked" style={{ color: GOLD, fontWeight: 900, fontSize: 24, lineHeight: 1.25, letterSpacing: "0.05em" }}>🎉 VIP FOLLOWER UNLOCKED — UNLIMITED PLAYS!</div>
+            <div style={{ color: "#e9d8a6", fontSize: 13 }}>Dropping you back in. Play as much as you like!</div>
+          </>
+        ) : (
+          <>
+            <div className="follow-flash" data-testid="follow-headline" style={{ fontWeight: 900, fontSize: 24, lineHeight: 1.15, letterSpacing: "0.04em", whiteSpace: "nowrap" }}>FOLLOW · PLAY FREE!!</div>
+            <div data-testid="follow-subtext" style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>{max} FREE PLAYS COMPLETE — FOLLOW @{handle} ON X TO UNLOCK UNLIMITED FREE PLAYS!</div>
+            {state === "idle" ? (
+              <a data-testid="follow-button" data-beat={beat} href={followUrl(handle)} target="_blank" rel="noopener" onClick={onFollowClick} className={beat === "a" ? "follow-green-a" : "follow-green-b"} style={greenBtn}><span style={{ fontSize: "1.1em" }}>➡️</span><span style={{ whiteSpace: "nowrap" }}>{beat === "a" ? "FOLLOW TO PLAY" : "PLAY FREE!!"}</span><span style={{ fontSize: "1.1em" }}>⬅️</span></a>
+            ) : (
+              <>
+                <div data-testid="follow-verifying" style={{ color: GOLD, fontWeight: 800, fontSize: 14 }}>VERIFYING YOUR FOLLOW… COME BACK TO THIS TAB</div>
+                {fallback && <button data-testid="follow-fallback" onClick={() => void unlock()} className="follow-green-a" style={greenBtn}>I FOLLOWED — UNLOCK UNLIMITED NOW!</button>}
+              </>
+            )}
+            {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>{error}</div>}
+            {nextResetAt && <div data-testid="reset-note" style={{ color: "#8a8068", fontSize: 10, letterSpacing: "0.04em", marginTop: 2, whiteSpace: "nowrap" }}>OR COME BACK IN {resetIn(nextResetAt, now)} FOR {max} FRESH FREE PLAYS</div>}
+          </>
+        )}
       </div>
       <LegalFooter />
     </div>
@@ -46,7 +155,9 @@ function OutOfPlays({ used, max }: { used: number; max: number }) {
 export function PreviewApp() {
   const [reason, setReason] = useState<GateReason>("locked");
   const [ready, setReady] = useState(false);
-  const [plays, setPlays] = useState<{ used: number; max: number }>({ used: 0, max: 5 });
+  const [plays, setPlays] = useState<{ used: number; max: number; unlimited?: boolean }>({ used: 0, max: 5 });
+  const [follow, setFollow] = useState<{ handle: string; pinnedPostUrl: string; publicDrop: boolean }>({ handle: "", pinnedPostUrl: "", publicDrop: false });
+  const [nextResetAt, setNextResetAt] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     let stop = false;
@@ -82,8 +193,11 @@ export function PreviewApp() {
       else if (session.role === "tester" && session.status === "revoked") setReason("revoked");
       else if (session.role === "tester" && session.status === "active" && session.outOfPlays) setReason("outofplays");
       else if (session.role === "tester" && session.status === "active") setReason("play");
-      if (session.role === "tester") setPlays({ used: session.playsUsed ?? 0, max: session.maxPlays ?? 5 });
-      else setReason("locked");
+      if (session.role === "tester") {
+        setPlays({ used: session.playsUsed ?? 0, max: session.maxPlays ?? 5, unlimited: session.unlimited === true });
+        setFollow({ handle: session.xHandle ?? "", pinnedPostUrl: session.xPinnedPostUrl ?? "", publicDrop: session.publicDrop === true });
+        setNextResetAt(session.nextResetAt);
+      } else setReason("locked");
       setReady(true);
     })();
     return () => { stop = true; };
@@ -96,17 +210,27 @@ export function PreviewApp() {
   if (reason === "complete") return <GateCard title="PRIVATE PREVIEW COMPLETE — THANKS FOR TESTING PERP BOY!" body="This pass has finished its 5-level playthrough and will not start again." />;
   if (reason === "expired") return <GateCard title="THIS INVITE HAS EXPIRED" body="The link was not opened in time. Ask for a fresh pass." />;
   if (reason === "revoked") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview pass was closed by the host." />;
-  if (reason === "outofplays") return <OutOfPlays used={plays.max} max={plays.max} />;
+  if (reason === "outofplays" && follow.publicDrop && follow.handle !== "") {
+    return <FollowOverlay handle={follow.handle} max={plays.max} nextResetAt={nextResetAt} onUnlocked={() => { setPlays((p) => ({ ...p, unlimited: true })); setReason("play"); }} />;
+  }
+  if (reason === "outofplays") return <OutOfPlays used={plays.max} max={plays.max} nextResetAt={nextResetAt} publicDrop={follow.publicDrop} />;
   if (reason === "locked") return <GateCard title="PRIVATE PREVIEW" body="This build is invite-only. Open the one-time link you were sent." />;
 
   return (
     <PerpBoy
       previewPass={reason === "play"}
+      publicDrop={follow.publicDrop}
       plays={reason === "play" ? plays : undefined}
+      follow={reason === "play" && follow.publicDrop && follow.handle !== "" ? { handle: follow.handle, pinnedPostUrl: follow.pinnedPostUrl } : undefined}
       onPlayStart={reason === "play" ? async () => {
         const result = await startPlay();
-        if (result.ok) { setPlays({ used: result.playsUsed ?? plays.used + 1, max: result.maxPlays ?? plays.max }); return true; }
-        if (result.reason === "out_of_plays") { setPlays({ used: result.maxPlays ?? plays.max, max: result.maxPlays ?? plays.max }); setReason("outofplays"); }
+        if (result.ok) { setPlays({ used: result.playsUsed ?? plays.used + 1, max: result.maxPlays ?? plays.max, unlimited: result.unlimited === true }); return true; }
+        if (result.reason === "out_of_plays") {
+          setPlays({ used: result.maxPlays ?? plays.max, max: result.maxPlays ?? plays.max, unlimited: false });
+          setFollow({ handle: result.xHandle ?? "", pinnedPostUrl: result.xPinnedPostUrl ?? "", publicDrop: result.publicDrop === true });
+          setNextResetAt(result.nextResetAt);
+          setReason("outofplays");
+        }
         else if (result.reason === "revoked") setReason("revoked");
         else if (result.reason === "complete") setReason("complete");
         return false;
@@ -120,8 +244,8 @@ export function PreviewApp() {
 }
 
 interface MadePass { id: string; token: string }
-interface DropInfo { enabled: boolean; claimed: number; lastHour: number }
-interface PassRow { label?: string | null; id: string; status: string; levelsCompleted: number; createdAt: string; playsUsed: number; maxPlays: number }
+interface DropInfo { enabled: boolean; claimed: number; lastHour: number; unlockedUnlimited?: number; xHandle?: string; xHandleSource?: string; xPinnedPostUrl?: string; freePlays?: number }
+interface PassRow { unlockedUnlimited?: boolean; label?: string | null; id: string; status: string; levelsCompleted: number; createdAt: string; playsUsed: number; maxPlays: number }
 
 function linkFor(token: string): string {
   return window.location.origin + "/?pass=" + token;
@@ -143,6 +267,20 @@ export function HostApp() {
   async function loadDrop() {
     const res = await fetch("/api/host/public-drop", { credentials: "include" });
     if (res.ok) setDrop(await res.json() as DropInfo);
+  }
+
+  const [handleDraft, setHandleDraft] = useState<string | null>(null);
+  const [pinDraft, setPinDraft] = useState<string | null>(null);
+
+  async function saveFollow(patch: Record<string, unknown>) {
+    const res = await fetch("/api/host/follow-settings", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) { setDrop(await res.json() as DropInfo); setHandleDraft(null); setPinDraft(null); setNote("Saved."); }
+    else setNote("Could not save that — check the handle (letters, numbers, underscore) or the x.com post link.");
   }
 
   async function toggleDrop() {
@@ -244,7 +382,29 @@ export function HostApp() {
           </div>
           <div style={{ wordBreak: "break-all", fontSize: 14, color: "#ffd23f" }}>{window.location.origin + "/play"}</div>
           <button onClick={() => void copy(window.location.origin + "/play")} style={{ minHeight: 44, borderRadius: 10, border: "2px solid #ffd23f", background: "transparent", color: "#ffd23f", fontWeight: 800 }}>COPY PUBLIC LINK</button>
-          <div style={{ color: "#c5cad6", fontSize: 13 }}>Claimed: {drop?.claimed ?? 0} public passes ({drop?.lastHour ?? 0} in the last hour) · 5 plays each, one per phone</div>
+          <div style={{ color: "#c5cad6", fontSize: 13 }}>Claimed: {drop?.claimed ?? 0} public passes ({drop?.lastHour ?? 0} in the last hour) · {drop?.freePlays ?? 5} free plays each, one per phone</div>
+          <div data-testid="follow-unlocked-count" style={{ color: "#ffd166", fontWeight: 800, fontSize: 14 }}>FOLLOW UNLOCKS: {drop?.unlockedUnlimited ?? 0} players unlocked Unlimited via Follow</div>
+          <div data-testid="follow-settings" style={{ borderTop: "1px solid #2a3144", paddingTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+            <label style={{ fontSize: 12, color: "#c5cad6" }}>X HANDLE {drop?.xHandleSource === "env" ? "(currently from X_HANDLE env)" : drop?.xHandle ? "" : "(not set — Out of Plays wall stays until set)"}
+              <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                <input data-testid="x-handle-input" value={handleDraft ?? (drop?.xHandleSource === "host" ? "@" + drop.xHandle : "")} onChange={(e) => setHandleDraft(e.target.value)} placeholder="@yourhandle" autoCapitalize="none" style={{ flex: 1, minWidth: 0, minHeight: 44, borderRadius: 10, border: "2px solid #ffd166", background: "#10141c", color: "#fff", padding: "0 10px", fontSize: 16 }} />
+                <button data-testid="x-handle-save" onClick={() => void saveFollow({ xHandle: handleDraft ?? "" })} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: "none", background: "#ffd166", color: "#0b0907", fontWeight: 800 }}>SAVE</button>
+              </div>
+            </label>
+            <label style={{ fontSize: 12, color: "#c5cad6" }}>PINNED X POST URL (optional)
+              <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                <input data-testid="x-pinned-input" value={pinDraft ?? drop?.xPinnedPostUrl ?? ""} onChange={(e) => setPinDraft(e.target.value)} placeholder="https://x.com/you/status/…" autoCapitalize="none" style={{ flex: 1, minWidth: 0, minHeight: 44, borderRadius: 10, border: "2px solid #ffd166", background: "#10141c", color: "#fff", padding: "0 10px", fontSize: 16 }} />
+                <button data-testid="x-pinned-save" onClick={() => void saveFollow({ xPinnedPostUrl: pinDraft ?? "" })} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: "none", background: "#ffd166", color: "#0b0907", fontWeight: 800 }}>SAVE</button>
+              </div>
+            </label>
+            <div style={{ fontSize: 12, color: "#c5cad6" }}>FREE PLAYS BEFORE FOLLOW (new passes)
+              <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                {[5, 10].map((n) => (
+                  <button key={n} data-testid={"free-plays-" + n} onClick={() => void saveFollow({ freePlays: n })} style={{ flex: 1, minHeight: 44, borderRadius: 10, border: "2px solid #ffd166", background: (drop?.freePlays ?? 5) === n ? "#ffd166" : "transparent", color: (drop?.freePlays ?? 5) === n ? "#0b0907" : "#ffd166", fontWeight: 800 }}>{n} FREE PLAYS</button>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {[1, 5, 10].map((n) => (
@@ -288,7 +448,7 @@ function linkForSafe(token: string): string {
 }
 
 function labelStatus(p: PassRow): string {
-  const plays = " · Plays " + p.playsUsed + "/" + p.maxPlays;
+  const plays = p.unlockedUnlimited ? " · VIP Unlimited · Plays " + p.playsUsed : " · Plays " + p.playsUsed + "/" + p.maxPlays;
   if (p.label) return p.label + " · " + (p.status === "active" ? "Active" : p.status === "revoked" ? "Revoked" : "Done") + plays;
   if (p.status === "unused") return "Unused · " + p.maxPlays + " plays";
   if (p.status === "active") return "Active — Level " + Math.min(5, p.levelsCompleted + 1) + "/5" + plays;

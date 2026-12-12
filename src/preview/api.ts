@@ -8,6 +8,11 @@ export interface SessionState {
   playsUsed?: number;
   maxPlays?: number;
   outOfPlays?: boolean;
+  unlimited?: boolean;
+  publicDrop?: boolean;
+  xHandle?: string;
+  xPinnedPostUrl?: string;
+  nextResetAt?: string;
 }
 
 export interface PlayResult {
@@ -15,7 +20,12 @@ export interface PlayResult {
   reason?: string;
   playsUsed?: number;
   maxPlays?: number;
-  playsRemaining?: number;
+  playsRemaining?: number | null;
+  unlimited?: boolean;
+  publicDrop?: boolean;
+  xHandle?: string;
+  xPinnedPostUrl?: string;
+  nextResetAt?: string;
 }
 
 /** Asks the server for one of the pass's plays. The server is the only place the count lives, so a refresh or retry can never get a free run. */
@@ -54,6 +64,20 @@ export async function claimPass(token: string): Promise<{ ok: boolean; reason?: 
     return await res.json() as { ok: boolean; reason?: string; playsUsed?: number; maxPlays?: number };
   } catch {
     return { ok: false, reason: "locked" };
+  }
+}
+
+export async function unlockFollow(): Promise<{ ok: boolean; unlimited?: boolean; reason?: string }> {
+  try {
+    const res = await fetch("/api/public-drop/unlock-follow", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    return await res.json() as { ok: boolean; unlimited?: boolean; reason?: string };
+  } catch {
+    return { ok: false, reason: "network" };
   }
 }
 
