@@ -2,14 +2,18 @@
 databases:
   - name: perp-boy-db
     plan: free
-    databaseName: perpboy
-    user: perpboy
+    region: frankfurt
+    databaseName: perp_boy_db
+    user: perp_boy_db_user
+    postgresMajorVersion: "16"
 
 services:
   - type: web
     name: perp-boy-backup
     runtime: node
     plan: free
+    region: frankfurt
+    branch: main
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/session
