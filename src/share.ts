@@ -1,5 +1,10 @@
 import { PLAY_URL } from "./config";
 
+export function outOfPlaysTweetUrl(maxPlays: number): string {
+  const text = "Burned all " + maxPlays + " plays on my PERP BOY preview pass 🐸🚲📰 Get your own link: " + PLAY_URL;
+  return "https://x.com/intent/tweet?text=" + encodeURIComponent(text);
+}
+
 export function shareTweetUrl(score: number, level: number, clearedAll: boolean): string {
   const pts = Math.max(0, Math.floor(score)).toLocaleString("en-US");
   const text = clearedAll

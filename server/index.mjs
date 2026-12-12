@@ -109,15 +109,17 @@ async function sessionFrom(req) {
   if (!payload) return { role: "none" };
   if (payload.r === "owner") return { role: "owner" };
   if (payload.r !== "pass" || !payload.id || !payload.d) return { role: "none" };
-  const rows = await sql("select id, status, levels_completed, device_secret from passes where id = $1", [payload.id]);
+  const rows = await sql("select id, status, levels_completed, device_secret, plays_used, max_plays from passes where id = $1", [payload.id]);
   const pass = rows[0];
   if (!pass || pass.device_secret !== payload.d) return { role: "none" };
+  const plays = { playsUsed: Number(pass.plays_used), maxPlays: Number(pass.max_plays) };
+  const outOfPlays = plays.playsUsed >= plays.maxPlays;
   if (pass.status === "expired" || pass.levels_completed >= 5) {
     if (pass.status !== "expired") await sql("update passes set status = 'expired' where id = $1", [pass.id]);
-    return { role: "tester", status: "expired", levelsCompleted: Number(pass.levels_completed), expired: true };
+    return { role: "tester", status: "expired", levelsCompleted: Number(pass.levels_completed), expired: true, ...plays, outOfPlays: outOfPlays && Number(pass.levels_completed) < 5 };
   }
-  if (pass.status === "revoked") return { role: "tester", status: "revoked", levelsCompleted: Number(pass.levels_completed) };
-  return { role: "tester", status: "active", levelsCompleted: Number(pass.levels_completed), passId: pass.id };
+  if (pass.status === "revoked") return { role: "tester", status: "revoked", levelsCompleted: Number(pass.levels_completed), ...plays };
+  return { role: "tester", status: "active", levelsCompleted: Number(pass.levels_completed), passId: pass.id, ...plays, outOfPlays };
 }
 
 function publicPass(row) {
@@ -125,10 +127,17 @@ function publicPass(row) {
     id: row.id,
     status: row.status,
     levelsCompleted: Number(row.levels_completed),
+    playsUsed: Number(row.plays_used),
+    maxPlays: Number(row.max_plays),
     createdAt: row.created_at,
     claimedAt: row.claimed_at,
     expiresAt: row.expires_at,
   };
+}
+
+async function passIdFromCookie(req) {
+  const payload = unsign(readCookie(req, COOKIE), await cookieKey());
+  return payload && payload.r === "pass" && payload.id ? payload.id : "";
 }
 
 const fails = new Map();
@@ -150,22 +159,23 @@ async function handleApi(req, res, url) {
     const key = await cookieKey();
     const existingCookie = unsign(readCookie(req, COOKIE), key);
     if (existingCookie?.r === "owner") return json(res, 200, { ok: true, owner: true });
-    const found = await sql("select id, status, levels_completed, device_secret, expires_at from passes where token_hash = $1", [hash]);
+    const found = await sql("select id, status, levels_completed, device_secret, expires_at, plays_used, max_plays from passes where token_hash = $1", [hash]);
     const pass = found[0];
     if (!pass) return json(res, 404, { error: "unknown" });
     if (pass.status === "expired" || Number(pass.levels_completed) >= 5) {
-      return json(res, 200, { ok: false, reason: "complete", levelsCompleted: Number(pass.levels_completed) });
+      const spent = Number(pass.plays_used) >= Number(pass.max_plays) && Number(pass.levels_completed) < 5;
+      return json(res, 200, { ok: false, reason: spent ? "out_of_plays" : "complete", levelsCompleted: Number(pass.levels_completed), playsUsed: Number(pass.plays_used), maxPlays: Number(pass.max_plays) });
     }
     if (pass.status === "revoked") return json(res, 200, { ok: false, reason: "revoked" });
     if (pass.status === "active") {
       if (existingCookie && existingCookie.r === "pass" && existingCookie.id === pass.id && existingCookie.d === pass.device_secret) {
-        return json(res, 200, { ok: true, status: "active", levelsCompleted: Number(pass.levels_completed) }, writeCookie(req, sign({ r: "pass", id: pass.id, d: pass.device_secret }, key)));
+        return json(res, 200, { ok: true, status: "active", levelsCompleted: Number(pass.levels_completed), playsUsed: Number(pass.plays_used), maxPlays: Number(pass.max_plays) }, writeCookie(req, sign({ r: "pass", id: pass.id, d: pass.device_secret }, key)));
       }
       return json(res, 200, { ok: false, reason: "claimed" });
     }
     const device = b64url(randomBytes(32));
     const claimed = await sql(
-      "update passes set status = 'active', device_secret = $2, claimed_at = now() where id = $1 and status = 'unused' and expires_at > now() returning id, levels_completed",
+      "update passes set status = 'active', device_secret = $2, claimed_at = now() where id = $1 and status = 'unused' and expires_at > now() returning id, levels_completed, plays_used, max_plays",
       [pass.id, device],
     );
     if (!claimed[0]) {
@@ -175,7 +185,7 @@ async function handleApi(req, res, url) {
       return json(res, 200, { ok: false, reason: "claimed" });
     }
     const cookie = sign({ r: "pass", id: pass.id, d: device }, key);
-    return json(res, 200, { ok: true, status: "active", levelsCompleted: 0 }, writeCookie(req, cookie));
+    return json(res, 200, { ok: true, status: "active", levelsCompleted: 0, playsUsed: Number(claimed[0].plays_used), maxPlays: Number(claimed[0].max_plays) }, writeCookie(req, cookie));
   }
 
   if (req.method === "POST" && url.pathname === "/api/pass/progress") {
@@ -192,6 +202,36 @@ async function handleApi(req, res, url) {
     const status = next >= 5 ? "expired" : "active";
     await sql("update passes set levels_completed = $2, status = $3 where id = $1 and status = 'active'", [session.passId, next, status]);
     return json(res, 200, { ok: true, levelsCompleted: next, expired: status === "expired" });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/pass/play") {
+    const session = await sessionFrom(req);
+    if (session.role === "owner") return json(res, 200, { ok: true, owner: true, unlimited: true });
+    if (session.role !== "tester") return json(res, 401, { ok: false, reason: "no-pass" });
+    const pid = session.passId || (await passIdFromCookie(req));
+    if (!pid) return json(res, 200, { ok: false, reason: session.status === "revoked" ? "revoked" : "complete", playsUsed: session.playsUsed, maxPlays: session.maxPlays, playsRemaining: 0 });
+    // atomic: only an active pass with plays left is incremented, so a refresh or a second tab can never get a 6th play
+    const bumped = await sql(
+      "update passes set plays_used = plays_used + 1 where id = $1 and status = 'active' and levels_completed < 5 and plays_used < max_plays returning plays_used, max_plays",
+      [pid],
+    );
+    if (bumped[0]) {
+      const used = Number(bumped[0].plays_used);
+      const max = Number(bumped[0].max_plays);
+      return json(res, 200, { ok: true, playsUsed: used, maxPlays: max, playsRemaining: max - used });
+    }
+    const rows = await sql("select status, levels_completed, plays_used, max_plays from passes where id = $1", [pid]);
+    const p = rows[0];
+    const used = Number(p?.plays_used ?? 0);
+    const max = Number(p?.max_plays ?? 5);
+    if (p && p.status === "active" && used >= max) {
+      await sql("update passes set status = 'expired' where id = $1 and status = 'active'", [pid]);
+      return json(res, 200, { ok: false, reason: "out_of_plays", playsUsed: used, maxPlays: max, playsRemaining: 0 });
+    }
+    if (p && used >= max && Number(p.levels_completed) < 5) {
+      return json(res, 200, { ok: false, reason: "out_of_plays", playsUsed: used, maxPlays: max, playsRemaining: 0 });
+    }
+    return json(res, 200, { ok: false, reason: p?.status === "revoked" ? "revoked" : "complete", playsUsed: used, maxPlays: max, playsRemaining: Math.max(0, max - used) });
   }
 
   if (req.method === "POST" && url.pathname === "/api/host/login") {
@@ -214,22 +254,23 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && url.pathname === "/api/host/passes") {
     const count = [1, 5, 10].includes(Number(body.count)) ? Number(body.count) : 1;
+    const maxPlays = Math.min(99, Math.max(1, Math.floor(Number(body.maxPlays)) || 5));
     const made = [];
     for (let i = 0; i < count; i++) {
       const id = b64url(randomBytes(12));
       const token = b64url(randomBytes(32));
       await sql(
-        "insert into passes (id, token_hash, status, expires_at) values ($1, $2, 'unused', now() + ($3::int * interval '1 day'))",
-        [id, sha256(token), UNUSED_DAYS],
+        "insert into passes (id, token_hash, status, expires_at, max_plays) values ($1, $2, 'unused', now() + ($3::int * interval '1 day'), $4)",
+        [id, sha256(token), UNUSED_DAYS, maxPlays],
       );
-      made.push({ id, token });
+      made.push({ id, token, maxPlays });
     }
     return json(res, 200, { passes: made });
   }
 
   if (req.method === "GET" && url.pathname === "/api/host/passes") {
     await expireStale();
-    const rows = await sql("select id, status, levels_completed, created_at, claimed_at, expires_at from passes order by created_at desc");
+    const rows = await sql("select id, status, levels_completed, plays_used, max_plays, created_at, claimed_at, expires_at from passes order by created_at desc");
     return json(res, 200, { passes: rows.map(publicPass) });
   }
 

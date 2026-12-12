@@ -1,10 +1,36 @@
-export type GateReason = "locked" | "claimed" | "expired" | "complete" | "revoked" | "play" | "owner";
+export type GateReason = "locked" | "claimed" | "expired" | "complete" | "revoked" | "play" | "owner" | "outofplays";
 
 export interface SessionState {
   role: "none" | "owner" | "tester";
   status?: string;
   levelsCompleted?: number;
   expired?: boolean;
+  playsUsed?: number;
+  maxPlays?: number;
+  outOfPlays?: boolean;
+}
+
+export interface PlayResult {
+  ok: boolean;
+  reason?: string;
+  playsUsed?: number;
+  maxPlays?: number;
+  playsRemaining?: number;
+}
+
+/** Asks the server for one of the pass's plays. The server is the only place the count lives, so a refresh or retry can never get a free run. */
+export async function startPlay(): Promise<PlayResult> {
+  try {
+    const res = await fetch("/api/pass/play", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    return await res.json() as PlayResult;
+  } catch {
+    return { ok: false, reason: "network" };
+  }
 }
 
 export async function readSession(): Promise<SessionState> {
@@ -17,7 +43,7 @@ export async function readSession(): Promise<SessionState> {
   }
 }
 
-export async function claimPass(token: string): Promise<{ ok: boolean; reason?: string }> {
+export async function claimPass(token: string): Promise<{ ok: boolean; reason?: string; playsUsed?: number; maxPlays?: number }> {
   try {
     const res = await fetch("/api/pass/claim", {
       method: "POST",
@@ -25,7 +51,7 @@ export async function claimPass(token: string): Promise<{ ok: boolean; reason?: 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token }),
     });
-    return await res.json() as { ok: boolean; reason?: string };
+    return await res.json() as { ok: boolean; reason?: string; playsUsed?: number; maxPlays?: number };
   } catch {
     return { ok: false, reason: "locked" };
   }

@@ -167,7 +167,10 @@ function RolledPaper(props: { px: number }) {
 }
 
 /* ================= Component ================= */
-export default function PerpBoy({ previewPass = false, onLevelClear }: { previewPass?: boolean; onLevelClear?: (level: number) => void } = {}) {
+export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays }: { previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number } } = {}) {
+  const onPlayStartRef = useRef(onPlayStart);
+  onPlayStartRef.current = onPlayStart;
+  const playPendingRef = useRef(false);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onLevelClearRef = useRef(onLevelClear);
   onLevelClearRef.current = onLevelClear;
@@ -515,7 +518,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear }: { preview
     const el = document.activeElement as HTMLElement | null;
     if (el && typeof el.blur === "function") el.blur();
   };
-  const startGame = useCallback((idx?: number, continued?: boolean): void => {
+  const startGameNow = useCallback((idx?: number, continued?: boolean): void => {
     const li = clamp(Math.floor(typeof idx === "number" ? idx : stageIdxRef.current), 0, STAGES.length - 1);
     stageIdxRef.current = li; setStageIdx(li); setSel(li);
     restartArmRef.current = 0; setRestartArmed(false); setShowBoard(false);
@@ -537,6 +540,15 @@ export default function PerpBoy({ previewPass = false, onLevelClear }: { preview
     if (!continued) setStats(recordPlay());
     sfx("start");
   }, [unlock, resetInput, setPhase, sfx, stopVoice, planRunVoices]);
+  // Preview passes: every fresh run (start, retry, play again, restart) spends one server-counted play. Moving on to the next level after a clear is the same run, so it is free.
+  const startGame = useCallback((idx?: number, continued?: boolean): void => {
+    const gate = onPlayStartRef.current;
+    if (!gate || continued) { startGameNow(idx, continued); return; }
+    if (playPendingRef.current) return;
+    playPendingRef.current = true;
+    unlock(); // keep the audio unlock inside the tap that started the run
+    void gate().then((allowed) => { playPendingRef.current = false; if (allowed) startGameNow(idx, continued); }, () => { playPendingRef.current = false; });
+  }, [startGameNow, unlock]);
   // Safe Restart: during an active run the first R / Restart tap only arms "TAP AGAIN TO RESTART" for 2.5 s
   const requestRestart = useCallback((): void => {
     const ph = phaseRef.current;
@@ -1110,6 +1122,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear }: { preview
           <div style={{ fontWeight: 800, fontSize: 12, letterSpacing: "0.04em", lineHeight: 1.15, color: "#c78cff", maxWidth: 170 }}>
             PERP BOY — L{STAGES[stageIdx].id}: {STAGES[stageIdx].name}
             {previewPass && <div style={{ color: "#ffd23f", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>PRIVATE PREVIEW PASS</div>}
+            {previewPass && plays && <div data-testid="play-badge" style={{ color: plays.used >= plays.max ? "#ff6b6b" : "#5cf59a", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>{plays.used <= 0 ? plays.max + " PLAYS ON THIS PASS" : plays.used >= plays.max ? "LAST PLAY " + plays.used + "/" + plays.max : "PLAY " + plays.used + "/" + plays.max}</div>}
             <div style={{ color: theme.text.secondary, fontSize: 10, fontWeight: 500, letterSpacing: 0 }}>Best {high.toLocaleString("en-US")}</div>
             <div style={{ color: "#8d93a3", fontSize: 9, fontWeight: 700, letterSpacing: "0.08em", marginTop: 2 }}>PLAYS {stats.plays.toLocaleString("en-US")} · CLEARS {stats.clears.toLocaleString("en-US")}</div>
           </div>

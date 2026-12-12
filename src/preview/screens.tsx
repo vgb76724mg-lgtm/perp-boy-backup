@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import PerpBoy from "../ui/PerpBoy";
-import { claimPass, readSession, reportLevelClear, stripPassFromUrl } from "./api";
+import { claimPass, readSession, reportLevelClear, startPlay, stripPassFromUrl } from "./api";
+import { outOfPlaysTweetUrl } from "../share";
 import type { GateReason } from "./api";
 
 const frame: CSSProperties = {
@@ -26,9 +27,23 @@ function GateCard({ title, body }: { title: string; body: string }) {
   );
 }
 
+function OutOfPlays({ used, max }: { used: number; max: number }) {
+  return (
+    <div style={frame}>
+      <div style={{ maxWidth: 420, textAlign: "center" }}>
+        <div style={{ color: "#ff6b6b", fontWeight: 800, letterSpacing: "0.08em", fontSize: 24, lineHeight: 1.3 }}>OUT OF PLAYS</div>
+        <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.1em", fontSize: 16, margin: "6px 0 14px" }}>{used} / {max} USED</div>
+        <p style={{ color: "#c5cad6", fontSize: 14, lineHeight: 1.5 }}>Your {max}-play preview pass is spent! Hit up the creator on X for a fresh link.</p>
+        <a href={outOfPlaysTweetUrl(max)} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", marginTop: 8, minHeight: 48, lineHeight: "48px", padding: "0 20px", borderRadius: 10, background: "#ffd23f", color: "#07090f", fontWeight: 800, textDecoration: "none" }}>SHARE TO X</a>
+      </div>
+    </div>
+  );
+}
+
 export function PreviewApp() {
   const [reason, setReason] = useState<GateReason>("locked");
   const [ready, setReady] = useState(false);
+  const [plays, setPlays] = useState<{ used: number; max: number }>({ used: 0, max: 5 });
 
   useEffect(() => {
     let stop = false;
@@ -42,6 +57,7 @@ export function PreviewApp() {
           if (claimed.reason === "complete") setReason("complete");
           else if (claimed.reason === "expired") setReason("expired");
           else if (claimed.reason === "revoked") setReason("revoked");
+          else if (claimed.reason === "out_of_plays") { setPlays({ used: claimed.playsUsed ?? 5, max: claimed.maxPlays ?? 5 }); setReason("outofplays"); }
           else setReason("claimed");
           setReady(true);
           return;
@@ -50,9 +66,11 @@ export function PreviewApp() {
       const session = await readSession();
       if (stop) return;
       if (session.role === "owner") setReason("owner");
-      else if (session.role === "tester" && (session.expired || session.status === "expired")) setReason("complete");
+      else if (session.role === "tester" && (session.expired || session.status === "expired")) setReason(session.outOfPlays ? "outofplays" : "complete");
       else if (session.role === "tester" && session.status === "revoked") setReason("revoked");
+      else if (session.role === "tester" && session.status === "active" && session.outOfPlays) setReason("outofplays");
       else if (session.role === "tester" && session.status === "active") setReason("play");
+      if (session.role === "tester") setPlays({ used: session.playsUsed ?? 0, max: session.maxPlays ?? 5 });
       else setReason("locked");
       setReady(true);
     })();
@@ -64,11 +82,21 @@ export function PreviewApp() {
   if (reason === "complete") return <GateCard title="PRIVATE PREVIEW COMPLETE — THANKS FOR TESTING PERP BOY!" body="This pass has finished its 5-level playthrough and will not start again." />;
   if (reason === "expired") return <GateCard title="THIS INVITE HAS EXPIRED" body="The link was not opened in time. Ask for a fresh pass." />;
   if (reason === "revoked") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview pass was closed by the host." />;
+  if (reason === "outofplays") return <OutOfPlays used={plays.max} max={plays.max} />;
   if (reason === "locked") return <GateCard title="PRIVATE PREVIEW" body="This build is invite-only. Open the one-time link you were sent." />;
 
   return (
     <PerpBoy
       previewPass={reason === "play"}
+      plays={reason === "play" ? plays : undefined}
+      onPlayStart={reason === "play" ? async () => {
+        const result = await startPlay();
+        if (result.ok) { setPlays({ used: result.playsUsed ?? plays.used + 1, max: result.maxPlays ?? plays.max }); return true; }
+        if (result.reason === "out_of_plays") { setPlays({ used: result.maxPlays ?? plays.max, max: result.maxPlays ?? plays.max }); setReason("outofplays"); }
+        else if (result.reason === "revoked") setReason("revoked");
+        else if (result.reason === "complete") setReason("complete");
+        return false;
+      } : undefined}
       onLevelClear={reason === "play" ? async (level) => {
         const result = await reportLevelClear(level);
         if (result.expired) setReason("complete");
@@ -78,14 +106,14 @@ export function PreviewApp() {
 }
 
 interface MadePass { id: string; token: string }
-interface PassRow { id: string; status: string; levelsCompleted: number; createdAt: string }
+interface PassRow { id: string; status: string; levelsCompleted: number; createdAt: string; playsUsed: number; maxPlays: number }
 
 function linkFor(token: string): string {
   return window.location.origin + "/?pass=" + token;
 }
 
 function whatsApp(token: string): string {
-  return "PERP BOY private preview (5 levels, this phone only):\n" + linkFor(token);
+  return "PERP BOY private preview (5 levels, 5 plays, this phone only):\n" + linkFor(token);
 }
 
 export function HostApp() {
@@ -219,8 +247,9 @@ function linkForSafe(token: string): string {
 }
 
 function labelStatus(p: PassRow): string {
-  if (p.status === "unused") return "Unused";
-  if (p.status === "active") return "Active — Level " + Math.min(5, p.levelsCompleted + 1) + "/5";
-  if (p.status === "expired") return "Expired";
+  const plays = " · Plays " + p.playsUsed + "/" + p.maxPlays;
+  if (p.status === "unused") return "Unused · " + p.maxPlays + " plays";
+  if (p.status === "active") return "Active — Level " + Math.min(5, p.levelsCompleted + 1) + "/5" + plays;
+  if (p.status === "expired") return "Expired" + plays;
   return "Revoked";
 }
