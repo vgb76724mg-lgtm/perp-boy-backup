@@ -47,7 +47,7 @@ export interface Input { left: boolean; right: boolean; up: boolean; down: boole
 export interface Lot { mx: number; my: number; yL: number; kind: HouseKind; sub: boolean; num: number; matHit: boolean; mailHit: boolean; delivered: boolean; broken: boolean[]; }
 export interface Car { kind: CarKind; x: number; y: number; vy: number; active: boolean; honked: boolean; }
 export interface Mower { x: number; y: number; dir: number; }
-export interface OldMan { crazy: boolean; grump: boolean; kind: number; x: number; y: number; dir: number; spd: number; anim: number; entered: boolean; stun: number; chaseT: number; hits: number; homeX: number; seen: boolean; chasing: boolean; script: number; }
+export interface OldMan { crazy: boolean; grump: boolean; kind: number; x: number; y: number; dir: number; spd: number; anim: number; entered: boolean; stun: number; chaseT: number; hits: number; homeX: number; seen: boolean; chasing: boolean; chaser?: boolean; script: number; }
 export interface Dog { homeX: number; homeY: number; x: number; y: number; h: number; state: "sit" | "chase" | "back" | "done"; barkT: number; chaseT: number; anim: number; }
 export interface Spot { x: number; y: number; taken: boolean; }
 export interface Hz { kind: HzKind; x: number; y: number; x0: number; y0: number; hx: number; hy: number; t: number; on: boolean; hit: boolean; cd: number; dir: number; alt: boolean; n: number; pride: boolean; scored: boolean; wobble: number; }
@@ -98,7 +98,7 @@ export function newGame(st: StageConfig, keepExtras: number = 1): Game {
     lots,
     cars: st.cars.map((c: CarSpawn): Car => ({ kind: c.kind, x: c.oncoming ? 60 : 104, y: c.y, vy: c.oncoming ? -st.carSpeedOncoming : st.carSpeedSame, active: false, honked: false })),
     mowers: st.mowerLots.map((i: number, j: number): Mower => ({ x: -40, y: lots[i].yL + 54 + ((st.mowerNudge && st.mowerNudge[j]) || 0), dir: 1 })),
-    oldMen: st.oldMen.map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, script: st.id === 5 ? i : -1 })),
+    oldMen: st.oldMen.map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, chaser: (st.oldMen.some((q: OldManSpawn) => q.crazy) ? !!o.crazy : i === st.oldMen.length - 1), script: st.id === 5 ? i : -1 })),
     manSeen: 0, voiceQ: [], shoutQ: [], foilQ: [], fellaQ: [], boFired: [],
     dogs: st.dogLots.map((i: number): Dog => ({ homeX: -118, homeY: lots[i].yL + 42, x: -118, y: lots[i].yL + 42, h: 5, state: "sit", barkT: 0, chaseT: 0, anim: 0 })),
     grates: st.grates.map((y: number): Spot => ({ x: 41, y, taken: false })),
@@ -384,13 +384,21 @@ export function update(g: Game, inp: Input, dt: number, sfx: (n: SoundName) => v
       m.x = clamp(m.x, 3, 27);
     } else if (!m.chasing) {
       // waiting on the pavement, pacing back and forth until Pepiboy comes into view
-      if (mAhead < 900 && mAhead > -200) {
-        m.x += m.dir * m.spd * dt;
-        if (m.x > 26) { m.x = 26; m.dir = -1; }
-        if (m.x < 4) { m.x = 4; m.dir = 1; }
-        m.anim += dt * (m.spd / 12);
+      if (mAhead < 900 && mAhead > -260) {
+        if (m.chaser) {
+          m.x += m.dir * m.spd * dt;
+          if (m.x > 26) { m.x = 26; m.dir = -1; }
+          if (m.x < 4) { m.x = 4; m.dir = 1; }
+          m.anim += dt * (m.spd / 12);
+        } else {
+          // Gavin 13 Dec 23:42: ordinary pedestrians walk the pavement at their OWN slow pace in world space (never pulled along with Perp Boy), so he overtakes them and they slide off behind
+          const wy = (m.homeX < 15 ? 1 : -1) * m.spd * 0.9;
+          m.y += wy * dt;
+          m.dir = wy > 0 ? 1 : -1;
+          m.anim += dt * (Math.abs(wy) / 12);
+        }
       }
-      if (!crashed && (manOnScreen(m.x, m.y, g.py) || (m.crazy && mAhead < CRAZY_AGGRO && mAhead > -40))) m.chasing = true;
+      if (!crashed && m.chaser && (manOnScreen(m.x, m.y, g.py) || (m.crazy && mAhead < CRAZY_AGGRO && mAhead > -40))) m.chasing = true;
     } else {
       // chase: shuffles UP the street after Pepiboy along the pavement, holding a fair gap behind him
       if (m.chaseT === 0) m.chaseT = 0.001;
