@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import PerpBoy from "../ui/PerpBoy";
-import { claimPass, claimPublicDrop, readSession, reportLevelClear, startPlay, stripPassFromUrl, unlockFollow } from "./api";
+import { claimPass, claimPublicDrop, readSession, reportLevelClear, sendTick, startPlay, stripPassFromUrl, unlockFollow } from "./api";
 import { outOfPlaysTweetUrl, followUrl, followShareTweetUrl } from "../share";
 import { loadBest } from "../game/engine";
 import LegalFooter from "../ui/LegalFooter";
@@ -68,7 +68,7 @@ const GOLD = "#ffd166";
 const GOLD_DEEP = "#ffb703";
 
 /** FOLLOW · PLAY FREE!! Noir Gold arcade marquee shown to public-drop players who spent their free plays. */
-function FollowOverlay({ handle, max, nextResetAt, onUnlocked }: { handle: string; max: number; nextResetAt?: string; onUnlocked: () => void }) {
+function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked }: { handle: string; freeMinutes: number; nextResetAt?: string; onUnlocked: () => void }) {
   const now = useNow(Boolean(nextResetAt));
   const [state, setState] = useState<"idle" | "verifying" | "done">("idle");
   const [fallback, setFallback] = useState(false);
@@ -127,13 +127,13 @@ function FollowOverlay({ handle, max, nextResetAt, onUnlocked }: { handle: strin
       <div className="follow-marquee" style={card}>
         {state === "done" ? (
           <>
-            <div data-testid="vip-unlocked" style={{ color: GOLD, fontWeight: 900, fontSize: 24, lineHeight: 1.25, letterSpacing: "0.05em" }}>🎉 VIP FOLLOWER UNLOCKED — UNLIMITED PLAYS!</div>
+            <div data-testid="vip-unlocked" style={{ color: GOLD, fontWeight: 900, fontSize: 24, lineHeight: 1.25, letterSpacing: "0.05em" }}>🎉 VIP FOLLOWER UNLOCKED — UNLIMITED PLAY!</div>
             <div style={{ color: "#e9d8a6", fontSize: 13 }}>Dropping you back in. Play as much as you like!</div>
           </>
         ) : (
           <>
             <div className="follow-flash" data-testid="follow-headline" style={{ fontWeight: 900, fontSize: 24, lineHeight: 1.15, letterSpacing: "0.04em", whiteSpace: "nowrap" }}>FOLLOW · PLAY FREE!!</div>
-            <div data-testid="follow-subtext" style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>{max} FREE PLAYS COMPLETE — FOLLOW @{handle} ON X TO UNLOCK UNLIMITED FREE PLAYS!</div>
+            <div data-testid="follow-subtext" style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>{freeMinutes} MIN FREE PLAY COMPLETE — FOLLOW / LIKE 👍 @{handle} ON X TO UNLOCK UNLIMITED FREE PLAY!</div>
             {state === "idle" ? (
               <a data-testid="follow-button" data-beat={beat} href={followUrl(handle)} target="_blank" rel="noopener" onClick={onFollowClick} className={beat === "a" ? "follow-green-a" : "follow-green-b"} style={greenBtn}><span style={{ fontSize: "1.1em" }}>➡️</span><span style={{ whiteSpace: "nowrap" }}>{beat === "a" ? "FOLLOW TO PLAY" : "PLAY FREE!!"}</span><span style={{ fontSize: "1.1em" }}>⬅️</span></a>
             ) : (
@@ -143,7 +143,7 @@ function FollowOverlay({ handle, max, nextResetAt, onUnlocked }: { handle: strin
               </>
             )}
             {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>{error}</div>}
-            {nextResetAt && <div data-testid="reset-note" style={{ color: "#8a8068", fontSize: 10, letterSpacing: "0.04em", marginTop: 2, whiteSpace: "nowrap" }}>OR COME BACK IN {resetIn(nextResetAt, now)} FOR {max} FRESH FREE PLAYS</div>}
+            {nextResetAt && <div data-testid="reset-note" style={{ color: "#8a8068", fontSize: 10, letterSpacing: "0.04em", marginTop: 2, whiteSpace: "nowrap" }}>OR COME BACK IN {resetIn(nextResetAt, now)} FOR {freeMinutes} FRESH FREE MINUTES</div>}
           </>
         )}
       </div>
@@ -156,6 +156,7 @@ export function PreviewApp() {
   const [reason, setReason] = useState<GateReason>("locked");
   const [ready, setReady] = useState(false);
   const [plays, setPlays] = useState<{ used: number; max: number; unlimited?: boolean }>({ used: 0, max: 5 });
+  const [freeTime, setFreeTime] = useState<{ used: number; total: number }>({ used: 0, total: 900 });
   const [follow, setFollow] = useState<{ handle: string; pinnedPostUrl: string; publicDrop: boolean }>({ handle: "", pinnedPostUrl: "", publicDrop: false });
   const [nextResetAt, setNextResetAt] = useState<string | undefined>(undefined);
 
@@ -195,6 +196,7 @@ export function PreviewApp() {
       else if (session.role === "tester" && session.status === "active") setReason("play");
       if (session.role === "tester") {
         setPlays({ used: session.playsUsed ?? 0, max: session.maxPlays ?? 5, unlimited: session.unlimited === true });
+        setFreeTime({ used: session.secondsUsed ?? 0, total: session.freeSeconds ?? 900 });
         setFollow({ handle: session.xHandle ?? "", pinnedPostUrl: session.xPinnedPostUrl ?? "", publicDrop: session.publicDrop === true });
         setNextResetAt(session.nextResetAt);
       } else setReason("locked");
@@ -211,7 +213,7 @@ export function PreviewApp() {
   if (reason === "expired") return <GateCard title="THIS INVITE HAS EXPIRED" body="The link was not opened in time. Ask for a fresh pass." />;
   if (reason === "revoked") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview pass was closed by the host." />;
   if (reason === "outofplays" && follow.publicDrop && follow.handle !== "") {
-    return <FollowOverlay handle={follow.handle} max={plays.max} nextResetAt={nextResetAt} onUnlocked={() => { setPlays((p) => ({ ...p, unlimited: true })); setReason("play"); }} />;
+    return <FollowOverlay handle={follow.handle} freeMinutes={Math.round(freeTime.total / 60)} nextResetAt={nextResetAt} onUnlocked={() => { setPlays((p) => ({ ...p, unlimited: true })); setReason("play"); }} />;
   }
   if (reason === "outofplays") return <OutOfPlays used={plays.max} max={plays.max} nextResetAt={nextResetAt} publicDrop={follow.publicDrop} />;
   if (reason === "locked") return <GateCard title="PRIVATE PREVIEW" body="This build is invite-only. Open the one-time link you were sent." />;
@@ -221,12 +223,26 @@ export function PreviewApp() {
       previewPass={reason === "play"}
       publicDrop={follow.publicDrop}
       plays={reason === "play" ? plays : undefined}
+      freeTime={reason === "play" && follow.publicDrop && !plays.unlimited ? freeTime : undefined}
+      onActiveTick={reason === "play" && follow.publicDrop && !plays.unlimited ? async (seconds) => {
+        const t = await sendTick(seconds);
+        if (t.secondsUsed !== undefined) setFreeTime({ used: t.secondsUsed, total: t.freeSeconds ?? freeTime.total });
+        if (t.outOfTime) {
+          setNextResetAt(t.nextResetAt);
+          setReason("outofplays");
+        }
+      } : undefined}
       follow={reason === "play" && follow.publicDrop && follow.handle !== "" ? { handle: follow.handle, pinnedPostUrl: follow.pinnedPostUrl } : undefined}
       onPlayStart={reason === "play" ? async () => {
         const result = await startPlay();
-        if (result.ok) { setPlays({ used: result.playsUsed ?? plays.used + 1, max: result.maxPlays ?? plays.max, unlimited: result.unlimited === true }); return true; }
+        if (result.ok) {
+          setPlays({ used: result.playsUsed ?? plays.used + 1, max: result.maxPlays ?? plays.max, unlimited: result.unlimited === true });
+          if (result.secondsUsed !== undefined) setFreeTime({ used: result.secondsUsed, total: result.freeSeconds ?? freeTime.total });
+          return true;
+        }
         if (result.reason === "out_of_plays") {
           setPlays({ used: result.maxPlays ?? plays.max, max: result.maxPlays ?? plays.max, unlimited: false });
+          if (result.freeSeconds !== undefined) setFreeTime({ used: result.secondsUsed ?? result.freeSeconds, total: result.freeSeconds });
           setFollow({ handle: result.xHandle ?? "", pinnedPostUrl: result.xPinnedPostUrl ?? "", publicDrop: result.publicDrop === true });
           setNextResetAt(result.nextResetAt);
           setReason("outofplays");
@@ -244,7 +260,7 @@ export function PreviewApp() {
 }
 
 interface MadePass { id: string; token: string }
-interface DropInfo { enabled: boolean; claimed: number; lastHour: number; unlockedUnlimited?: number; xHandle?: string; xHandleSource?: string; xPinnedPostUrl?: string; freePlays?: number }
+interface DropInfo { freeMinutes?: number; enabled: boolean; claimed: number; lastHour: number; unlockedUnlimited?: number; xHandle?: string; xHandleSource?: string; xPinnedPostUrl?: string; freePlays?: number }
 interface PassRow { unlockedUnlimited?: boolean; label?: string | null; id: string; status: string; levelsCompleted: number; createdAt: string; playsUsed: number; maxPlays: number }
 
 function linkFor(token: string): string {
@@ -375,6 +391,7 @@ export function HostApp() {
     <div style={{ ...frame, alignItems: "stretch", justifyContent: "flex-start" }}>
       <div style={{ width: "min(720px, 100%)", margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.06em" }}>PERP BOY HOST</div>
+        <StatsPanel />
         <div data-testid="public-drop" style={{ background: "#121826", border: "2px solid " + (drop?.enabled === false ? "#ff6b6b" : "#5cf59a"), borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ fontWeight: 800, letterSpacing: "0.06em" }}>PUBLIC X DROP: <span style={{ color: drop?.enabled === false ? "#ff8a8a" : "#5cf59a" }}>{drop ? (drop.enabled ? "ON" : "OFF") : "…"}</span></div>
@@ -382,7 +399,7 @@ export function HostApp() {
           </div>
           <div style={{ wordBreak: "break-all", fontSize: 14, color: "#ffd23f" }}>{window.location.origin + "/play"}</div>
           <button onClick={() => void copy(window.location.origin + "/play")} style={{ minHeight: 44, borderRadius: 10, border: "2px solid #ffd23f", background: "transparent", color: "#ffd23f", fontWeight: 800 }}>COPY PUBLIC LINK</button>
-          <div style={{ color: "#c5cad6", fontSize: 13 }}>Claimed: {drop?.claimed ?? 0} public passes ({drop?.lastHour ?? 0} in the last hour) · {drop?.freePlays ?? 5} free plays each, one per phone</div>
+          <div style={{ color: "#c5cad6", fontSize: 13 }}>Claimed: {drop?.claimed ?? 0} public passes ({drop?.lastHour ?? 0} in the last hour) · {drop?.freeMinutes ?? 15} min free play each, one per phone</div>
           <div data-testid="follow-unlocked-count" style={{ color: "#ffd166", fontWeight: 800, fontSize: 14 }}>FOLLOW UNLOCKS: {drop?.unlockedUnlimited ?? 0} players unlocked Unlimited via Follow</div>
           <div data-testid="follow-settings" style={{ borderTop: "1px solid #2a3144", paddingTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
             <label style={{ fontSize: 12, color: "#c5cad6" }}>X HANDLE {drop?.xHandleSource === "env" ? "(currently from X_HANDLE env)" : drop?.xHandle ? "" : "(not set — Out of Plays wall stays until set)"}
@@ -397,10 +414,10 @@ export function HostApp() {
                 <button data-testid="x-pinned-save" onClick={() => void saveFollow({ xPinnedPostUrl: pinDraft ?? "" })} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: "none", background: "#ffd166", color: "#0b0907", fontWeight: 800 }}>SAVE</button>
               </div>
             </label>
-            <div style={{ fontSize: 12, color: "#c5cad6" }}>FREE PLAYS BEFORE FOLLOW (new passes)
+            <div style={{ fontSize: 12, color: "#c5cad6" }}>FREE PLAY TIME BEFORE FOLLOW (active playing time, resets every 24h)
               <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-                {[5, 10].map((n) => (
-                  <button key={n} data-testid={"free-plays-" + n} onClick={() => void saveFollow({ freePlays: n })} style={{ flex: 1, minHeight: 44, borderRadius: 10, border: "2px solid #ffd166", background: (drop?.freePlays ?? 5) === n ? "#ffd166" : "transparent", color: (drop?.freePlays ?? 5) === n ? "#0b0907" : "#ffd166", fontWeight: 800 }}>{n} FREE PLAYS</button>
+                {[15, 30].map((n) => (
+                  <button key={n} data-testid={"free-minutes-" + n} onClick={() => void saveFollow({ freeMinutes: n })} style={{ flex: 1, minHeight: 44, borderRadius: 10, border: "2px solid #ffd166", background: (drop?.freeMinutes ?? 15) === n ? "#ffd166" : "transparent", color: (drop?.freeMinutes ?? 15) === n ? "#0b0907" : "#ffd166", fontWeight: 800 }}>{n} MIN FREE</button>
                 ))}
               </div>
             </div>
@@ -439,6 +456,72 @@ export function HostApp() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+interface HostStats {
+  generatedAtLondon: string; pageViews: number; uniqueVisitors: number; gameStarts: number; uniquePlayers: number;
+  levelsCleared: number; fullClears: number; hitFreeTimeWall: number; followUnlocks: number; totalPlayMinutes: number; botViews: number;
+  last24h: { pageViews: number; gameStarts: number }; last7d: { pageViews: number; gameStarts: number };
+  viewToStartPercent: number | null; lastPlayedAtLondon: string | null; countingSinceLondon: string | null; testEventsExcluded: number;
+  levelsClearedByLevel: Record<string, number>;
+  recentPlays: { atLondon: string; device: string; player: string }[];
+  recentActivity: { atLondon: string; kind: string; device: string; level: number | null; player: string }[];
+  legacy: { devicesThatClaimedAPass: number; followUnlocks: number; levelsClearedAllTime: number; firstClaimAtLondon: string | null };
+}
+
+/** Private player counter. Lives only on /host (owner PIN); nothing from it is ever shown on the public game or thumbnail. */
+function StatsPanel() {
+  const [s, setS] = useState<HostStats | null>(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/stats", { credentials: "include" });
+      if (!res.ok) { setErr("Stats unavailable"); return; }
+      setS(await res.json() as HostStats);
+      setErr("");
+    } catch { setErr("Stats unavailable"); }
+  }, []);
+  useEffect(() => { void load(); const t = window.setInterval(() => void load(), 30000); return () => window.clearInterval(t); }, [load]);
+  const tile = (label: string, value: string | number) => (
+    <div style={{ background: "#10141c", borderRadius: 10, padding: "8px 10px", minWidth: 0 }}>
+      <div style={{ color: "#8d93a3", fontSize: 10, fontWeight: 800, letterSpacing: "0.06em" }}>{label}</div>
+      <div style={{ color: "#fff", fontSize: 22, fontWeight: 800 }}>{value}</div>
+    </div>
+  );
+  return (
+    <div data-testid="player-stats" style={{ background: "#121826", border: "2px solid #5ab0ff", borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <div style={{ fontWeight: 800, letterSpacing: "0.06em", color: "#9fd0ff" }}>PLAYER COUNTER (real humans only)</div>
+        <button onClick={() => void load()} style={{ minHeight: 36, padding: "0 12px", borderRadius: 8, border: "1px solid #5ab0ff", background: "transparent", color: "#9fd0ff", fontWeight: 800 }}>REFRESH</button>
+      </div>
+      {err && <div style={{ color: "#ff8a8a", fontSize: 13 }}>{err}</div>}
+      {s && (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+            {tile("PAGE VIEWS", s.pageViews)}
+            {tile("GAME STARTS", s.gameStarts)}
+            {tile("UNIQUE PLAYERS", s.uniquePlayers)}
+            {tile("LEVELS CLEARED", s.levelsCleared)}
+            {tile("HIT 15-MIN WALL", s.hitFreeTimeWall)}
+            {tile("FOLLOW UNLOCKS", s.followUnlocks)}
+          </div>
+          <div style={{ color: "#c5cad6", fontSize: 13, lineHeight: 1.5 }}>
+            <div>Last played: <b>{s.lastPlayedAtLondon ?? "nobody yet"}</b></div>
+            <div>Last 24h: {s.last24h.pageViews} views · {s.last24h.gameStarts} starts &nbsp;|&nbsp; 7 days: {s.last7d.pageViews} views · {s.last7d.gameStarts} starts</div>
+            <div>Unique visitors: {s.uniqueVisitors} · Total play time: {s.totalPlayMinutes} min · Full clears: {s.fullClears} · Bots/crawlers ignored: {s.botViews}</div>
+            <div>Counting since: {s.countingSinceLondon ?? "—"} · Earlier history: {s.legacy.devicesThatClaimedAPass} phones claimed a pass{s.legacy.firstClaimAtLondon ? " since " + s.legacy.firstClaimAtLondon : ""} ({s.legacy.followUnlocks} followed)</div>
+          </div>
+          <div style={{ color: "#9fd0ff", fontSize: 11, fontWeight: 800, letterSpacing: "0.06em" }}>LAST {s.recentPlays.length} PLAYS (UK time)</div>
+          <div data-testid="recent-plays" style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 200, overflowY: "auto" }}>
+            {s.recentPlays.length === 0 && <div style={{ color: "#8d93a3", fontSize: 12 }}>No real plays logged yet.</div>}
+            {s.recentPlays.map((r, i) => (
+              <div key={i} style={{ background: "#10141c", borderRadius: 8, padding: "6px 8px", fontSize: 12, color: "#e6e9f0" }}>{r.atLondon} · {r.device === "mobile" ? "📱 mobile" : "💻 desktop"} · player {r.player} · started playing</div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

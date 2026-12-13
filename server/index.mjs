@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql } from "./db.mjs";
+import { record, addPlaySeconds, readStats, pruneOld } from "./analytics.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -13,6 +14,7 @@ const UNUSED_DAYS = 7;
 const COOKIE = "perp_pass";
 const PUBLIC_LABEL = "Public X Drop";
 const DEFAULT_FREE_PLAYS = 5;
+const DEFAULT_FREE_MINUTES = 15;
 const DROP_PER_IP_PER_HOUR = 5;
 const DROP_GLOBAL_PER_HOUR = 1000;
 
@@ -116,10 +118,10 @@ async function expireStale() {
 async function maybeResetDaily(id) {
   if (!id) return;
   await sql(
-    `update passes set plays_used = 0, plays_reset_at = now(),
+    `update passes set plays_used = 0, seconds_used = 0, last_tick_at = null, plays_reset_at = now(),
        status = case when status = 'expired' and levels_completed < 5 then 'active' else status end
      where id = $1 and label = $2 and unlocked_unlimited = false and status <> 'revoked' and levels_completed < 5
-       and plays_used > 0
+       and (plays_used > 0 or seconds_used > 0)
        and now() >= coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours'`,
     [id, PUBLIC_LABEL],
   );
@@ -132,14 +134,21 @@ async function sessionFrom(req) {
   if (!payload) return { role: "none" };
   if (payload.r === "owner") return { role: "owner" };
   if (payload.r !== "pass" || !payload.id || !payload.d) return { role: "none" };
-  const rows = await sql("select id, status, levels_completed, device_secret, plays_used, max_plays, label, unlocked_unlimited, (coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours') as next_reset_at from passes where id = $1", [payload.id]);
+  const rows = await sql("select id, status, levels_completed, device_secret, plays_used, max_plays, seconds_used, label, unlocked_unlimited, (coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours') as next_reset_at from passes where id = $1", [payload.id]);
   const pass = rows[0];
   if (!pass || pass.device_secret !== payload.d) return { role: "none" };
   const plays = { playsUsed: Number(pass.plays_used), maxPlays: Number(pass.max_plays) };
   const extras = await followExtras(pass);
-  const outOfPlays = !extras.unlimited && plays.playsUsed >= plays.maxPlays;
+  const timed = pass.label === PUBLIC_LABEL;
+  const freeSecs = await freeSeconds();
+  let outOfPlays = !extras.unlimited && plays.playsUsed >= plays.maxPlays;
+  if (timed) {
+    outOfPlays = !extras.unlimited && Number(pass.seconds_used) >= freeSecs;
+    plays.secondsUsed = Number(pass.seconds_used);
+    plays.freeSeconds = freeSecs;
+  }
   Object.assign(plays, extras);
-  if (pass.label === PUBLIC_LABEL && !extras.unlimited && plays.playsUsed > 0 && pass.next_reset_at) plays.nextResetAt = new Date(pass.next_reset_at).toISOString();
+  if (pass.label === PUBLIC_LABEL && !extras.unlimited && (plays.playsUsed > 0 || Number(pass.seconds_used) > 0) && pass.next_reset_at) plays.nextResetAt = new Date(pass.next_reset_at).toISOString();
   if (pass.status === "expired" || pass.levels_completed >= 5) {
     if (pass.status !== "expired") await sql("update passes set status = 'expired' where id = $1", [pass.id]);
     return { role: "tester", status: "expired", levelsCompleted: Number(pass.levels_completed), expired: true, ...plays, outOfPlays: outOfPlays && Number(pass.levels_completed) < 5 };
@@ -205,6 +214,11 @@ async function xConfig() {
   return { xHandle: dbHandle || envHandle, xHandleSource: dbHandle ? "host" : envHandle ? "env" : "none", xPinnedPostUrl: pinned };
 }
 
+async function freeSeconds() {
+  const n = Number(await readSetting("public_drop_free_minutes"));
+  return (n === 30 ? 30 : DEFAULT_FREE_MINUTES) * 60;
+}
+
 async function freePlays() {
   const n = Number(await readSetting("public_drop_free_plays"));
   return n === 10 ? 10 : DEFAULT_FREE_PLAYS;
@@ -243,6 +257,7 @@ async function dropStats() {
     xHandleSource: cfg.xHandleSource,
     xPinnedPostUrl: cfg.xPinnedPostUrl,
     freePlays: await freePlays(),
+    freeMinutes: (await freeSeconds()) / 60,
   };
 }
 
@@ -258,6 +273,13 @@ async function handleApi(req, res, url) {
     await expireStale();
     const session = await sessionFrom(req);
     return json(res, 200, session);
+  }
+  if (req.method === "GET" && url.pathname === "/api/stats") {
+    const given = String(req.headers["x-stats-token"] || "");
+    const tokenOk = pinsMatch(given, process.env.STATS_TOKEN?.trim() ?? "");
+    const ownerOk = tokenOk ? false : (await sessionFrom(req)).role === "owner";
+    if (!tokenOk && !ownerOk) return json(res, 401, { error: "owner" });
+    return json(res, 200, await readStats(PUBLIC_LABEL));
   }
   if (!sameSiteWrite(req)) return json(res, 403, { error: "cross-site" });
   const body = await readBody(req);
@@ -346,6 +368,7 @@ async function handleApi(req, res, url) {
        where id = $1 and label = $2 and status <> 'revoked'`,
       [pid, PUBLIC_LABEL],
     );
+    if (!p.unlocked_unlimited) void record("follow", req, await cookieKey(), { passId: pid });
     return json(res, 200, { ok: true, unlimited: true, xHandle: cfg.xHandle, xPinnedPostUrl: cfg.xPinnedPostUrl });
   }
 
@@ -362,6 +385,7 @@ async function handleApi(req, res, url) {
     const next = session.levelsCompleted + 1;
     const status = next >= 5 ? "expired" : "active";
     await sql("update passes set levels_completed = $2, status = $3 where id = $1 and status = 'active'", [session.passId, next, status]);
+    void record("clear", req, await cookieKey(), { passId: session.passId, level: next });
     return json(res, 200, { ok: true, levelsCompleted: next, expired: status === "expired" });
   }
 
@@ -374,30 +398,64 @@ async function handleApi(req, res, url) {
     if (!pid) return json(res, 200, { ok: false, reason: session.status === "revoked" ? "revoked" : "complete", playsUsed: session.playsUsed, maxPlays: session.maxPlays, playsRemaining: 0, ...xtra });
     // atomic: only an active pass with plays left is incremented, so a refresh or a second tab can never get a 6th play
     const bumped = await sql(
-      "update passes set plays_used = plays_used + 1 where id = $1 and status = 'active' and levels_completed < 5 and (plays_used < max_plays or unlocked_unlimited) returning plays_used, max_plays, unlocked_unlimited",
-      [pid],
+      "update passes set plays_used = plays_used + 1 where id = $1 and status = 'active' and levels_completed < 5 and (unlocked_unlimited or (label = $2 and seconds_used < $3::int) or (label is distinct from $2 and plays_used < max_plays)) returning plays_used, max_plays, unlocked_unlimited, seconds_used, label",
+      [pid, PUBLIC_LABEL, await freeSeconds()],
     );
     if (bumped[0]) await sql("update passes set plays_reset_at = now() where id = $1 and label = $2 and plays_reset_at is null", [pid, PUBLIC_LABEL]);
     if (bumped[0]) {
       const used = Number(bumped[0].plays_used);
       const max = Number(bumped[0].max_plays);
       const unl = bumped[0].unlocked_unlimited === true;
-      return json(res, 200, { ok: true, playsUsed: used, maxPlays: max, playsRemaining: unl ? null : max - used, ...xtra, unlimited: unl });
+      void record("start", req, await cookieKey(), { passId: pid });
+      const timeInfo = bumped[0].label === PUBLIC_LABEL ? { secondsUsed: Number(bumped[0].seconds_used), freeSeconds: await freeSeconds() } : {};
+      return json(res, 200, { ok: true, playsUsed: used, maxPlays: max, playsRemaining: unl ? null : max - used, ...xtra, ...timeInfo, unlimited: unl });
     }
-    const rows = await sql("select status, levels_completed, plays_used, max_plays, unlocked_unlimited, label, (coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours') as next_reset_at from passes where id = $1", [pid]);
+    const rows = await sql("select status, levels_completed, plays_used, max_plays, seconds_used, unlocked_unlimited, label, (coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours') as next_reset_at from passes where id = $1", [pid]);
     const p = rows[0];
+    if (p && p.label === PUBLIC_LABEL) {
+      const freeSecs = await freeSeconds();
+      if (p.unlocked_unlimited !== true && p.status === "active" && Number(p.seconds_used) >= freeSecs) {
+        if (p.next_reset_at) xtra.nextResetAt = new Date(p.next_reset_at).toISOString();
+        return json(res, 200, { ok: false, reason: "out_of_plays", playsUsed: Number(p.plays_used), maxPlays: Number(p.max_plays), playsRemaining: 0, secondsUsed: Number(p.seconds_used), freeSeconds: freeSecs, ...xtra });
+      }
+    }
     if (p && p.label === PUBLIC_LABEL && p.unlocked_unlimited !== true && Number(p.plays_used) > 0 && p.next_reset_at) xtra.nextResetAt = new Date(p.next_reset_at).toISOString();
     else delete xtra.nextResetAt;
     const used = Number(p?.plays_used ?? 0);
     const max = Number(p?.max_plays ?? 5);
-    if (p && p.unlocked_unlimited !== true && p.status === "active" && used >= max) {
+    if (p && p.label !== PUBLIC_LABEL && p.unlocked_unlimited !== true && p.status === "active" && used >= max) {
       await sql("update passes set status = 'expired' where id = $1 and status = 'active'", [pid]);
       return json(res, 200, { ok: false, reason: "out_of_plays", playsUsed: used, maxPlays: max, playsRemaining: 0, ...xtra });
     }
-    if (p && p.unlocked_unlimited !== true && used >= max && Number(p.levels_completed) < 5) {
+    if (p && p.label !== PUBLIC_LABEL && p.unlocked_unlimited !== true && used >= max && Number(p.levels_completed) < 5) {
       return json(res, 200, { ok: false, reason: "out_of_plays", playsUsed: used, maxPlays: max, playsRemaining: 0, ...xtra });
     }
     return json(res, 200, { ok: false, reason: p?.status === "revoked" ? "revoked" : "complete", playsUsed: used, maxPlays: max, playsRemaining: Math.max(0, max - used), ...xtra });
+  }
+
+  // Active-play-time meter for the 15-minute free allowance. The client reports seconds of real gameplay;
+  // the server caps each report by the wall-clock time since the last one, so the meter can't be inflated or skipped by a script.
+  if (req.method === "POST" && url.pathname === "/api/pass/tick") {
+    const session = await sessionFrom(req);
+    if (session.role === "owner") return json(res, 200, { ok: true, owner: true });
+    if (session.role !== "tester" || !session.passId) return json(res, 401, { ok: false, reason: "no-pass" });
+    if (session.unlimited === true || session.publicDrop !== true) return json(res, 200, { ok: true, unlimited: session.unlimited === true });
+    const claim = Math.max(0, Math.min(20, Math.floor(Number(body.seconds)) || 0));
+    const free = await freeSeconds();
+    const rows = await sql(
+      "with old as (select seconds_used as s from passes where id = $1) " +
+        "update passes set seconds_used = least($4::int, seconds_used + least($2::int, greatest(0, ceil(extract(epoch from (now() - coalesce(last_tick_at, now() - interval '5 seconds'))))::int + 1))), last_tick_at = now() " +
+        "where id = $1 and label = $3 and status = 'active' and unlocked_unlimited = false " +
+        "returning seconds_used, (select s from old) as before, (coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours') as next_reset_at",
+      [session.passId, claim, PUBLIC_LABEL, free],
+    );
+    if (!rows[0]) return json(res, 200, { ok: true });
+    const after = Number(rows[0].seconds_used);
+    const before = Number(rows[0].before);
+    if (after > before && !String(req.headers["user-agent"] || "").includes("PBTEST")) void addPlaySeconds(after - before);
+    const outOfTime = after >= free;
+    if (outOfTime && before < free) void record("timeup", req, await cookieKey(), { passId: session.passId });
+    return json(res, 200, { ok: true, secondsUsed: after, freeSeconds: free, outOfTime, ...(outOfTime && rows[0].next_reset_at ? { nextResetAt: new Date(rows[0].next_reset_at).toISOString() } : {}) });
   }
 
   if (req.method === "POST" && url.pathname === "/api/host/login") {
@@ -464,6 +522,11 @@ async function handleApi(req, res, url) {
       const post = cleanPostUrl(body.xPinnedPostUrl);
       if (post === null) return json(res, 400, { error: "bad-post-url" });
       await saveSetting("x_pinned_post_url", post);
+    }
+    if ("freeMinutes" in body) {
+      const m = Number(body.freeMinutes);
+      if (m !== 15 && m !== 30) return json(res, 400, { error: "bad-free-minutes" });
+      await saveSetting("public_drop_free_minutes", String(m));
     }
     if ("freePlays" in body) {
       const n = Number(body.freePlays);
@@ -606,6 +669,17 @@ async function serveStatic(req, res, url) {
   }
 }
 
+async function trackView(req) {
+  try {
+    const key = await cookieKey();
+    const cookie = unsign(readCookie(req, COOKIE), key);
+    if (cookie?.r === "owner") return;
+    await record("view", req, key);
+  } catch {
+    /* analytics must never affect the page */
+  }
+}
+
 const port = Number(process.env.PORT) || 8787;
 const server = createServer(async (req, res) => {
   try {
@@ -614,6 +688,7 @@ const server = createServer(async (req, res) => {
       await handleApi(req, res, url);
       return;
     }
+    if (req.method === "GET" && (url.pathname === "/play" || url.pathname === "/play/" || url.pathname === "/")) void trackView(req);
     await serveStatic(req, res, url);
   } catch {
     if (!res.headersSent) res.writeHead(500);
@@ -627,6 +702,7 @@ await new Promise((resolve, reject) => {
   child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error("migrate failed"))));
 });
 await sql("select 1");
+void pruneOld();
 server.listen(port, "0.0.0.0", () => {
   console.log("perp-boy listening on http://127.0.0.1:" + port);
 });

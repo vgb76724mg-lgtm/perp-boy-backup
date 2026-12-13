@@ -13,6 +13,32 @@ export interface SessionState {
   xHandle?: string;
   xPinnedPostUrl?: string;
   nextResetAt?: string;
+  secondsUsed?: number;
+  freeSeconds?: number;
+}
+
+export interface TickResult {
+  ok: boolean;
+  secondsUsed?: number;
+  freeSeconds?: number;
+  outOfTime?: boolean;
+  unlimited?: boolean;
+  nextResetAt?: string;
+}
+
+/** Reports seconds of real, active gameplay to the server's free-time meter. Never throws. */
+export async function sendTick(seconds: number): Promise<TickResult> {
+  try {
+    const res = await fetch("/api/pass/tick", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ seconds }),
+    });
+    return await res.json() as TickResult;
+  } catch {
+    return { ok: false };
+  }
 }
 
 export interface PlayResult {
@@ -26,6 +52,8 @@ export interface PlayResult {
   xHandle?: string;
   xPinnedPostUrl?: string;
   nextResetAt?: string;
+  secondsUsed?: number;
+  freeSeconds?: number;
 }
 
 /** Asks the server for one of the pass's plays. The server is the only place the count lives, so a refresh or retry can never get a free run. */

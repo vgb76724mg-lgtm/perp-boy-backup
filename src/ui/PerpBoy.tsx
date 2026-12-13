@@ -168,9 +168,17 @@ function RolledPaper(props: { px: number }) {
 }
 
 /* ================= Component ================= */
-export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop }: { publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
+export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop, freeTime, onActiveTick }: { freeTime?: { used: number; total: number }; onActiveTick?: (seconds: number) => Promise<void>; publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
   const onPlayStartRef = useRef(onPlayStart);
   onPlayStartRef.current = onPlayStart;
+  // 15-minute free-play meter: counts only seconds where a run is actually playing (not paused, not on menus, tab visible).
+  const onActiveTickRef = useRef(onActiveTick);
+  onActiveTickRef.current = onActiveTick;
+  const freeTimeRef = useRef(freeTime);
+  freeTimeRef.current = freeTime;
+  const pendingSecsRef = useRef(0);
+  const [pendingSecs, setPendingSecs] = useState(0);
+  const timed = Boolean(freeTime && onActiveTick);
   const playPendingRef = useRef(false);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onLevelClearRef = useRef(onLevelClear);
@@ -239,6 +247,26 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const [fit, setFit] = useState<{ w: number; h: number }>({ w: W, h: H });
 
   const setPhase = useCallback((p: Phase): void => { phaseRef.current = p; setPhaseState(p); }, []);
+  const flushTime = useCallback((): void => {
+    const n = pendingSecsRef.current;
+    if (n <= 0 || !onActiveTickRef.current) return;
+    pendingSecsRef.current = 0;
+    void onActiveTickRef.current(n);
+  }, []);
+  useEffect(() => {
+    if (!timed) return;
+    const t = window.setInterval(() => {
+      if (phaseRef.current !== "playing" || document.hidden) return;
+      pendingSecsRef.current += 1;
+      setPendingSecs(pendingSecsRef.current);
+      if (pendingSecsRef.current >= 5) flushTime();
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [timed, flushTime]);
+  useEffect(() => { if (timed && phase !== "playing") flushTime(); }, [phase, timed, flushTime]);
+  useEffect(() => {
+    if (freeTime) { pendingSecsRef.current = 0; setPendingSecs(0); }
+  }, [freeTime?.used]);
   const setPrefs = useCallback((upd: (p: Prefs) => Prefs): void => {
     setPrefsState((prev: Prefs) => {
       const next = upd(prev);
@@ -1124,7 +1152,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             PERP BOY — L{STAGES[stageIdx].id}: {STAGES[stageIdx].name}
             {previewPass && <div style={{ color: "#ffd23f", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>{publicDrop ? "PUBLIC ARCADE PASS" : "PRIVATE PREVIEW PASS"}</div>}
             {previewPass && plays && plays.unlimited && <div data-testid="play-badge" style={{ display: "inline-block", background: "#ffd166", color: "#0b0907", borderRadius: 999, padding: "2px 8px", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2, boxShadow: "0 0 8px rgba(255,183,3,0.6)" }}>VIP FOLLOWER · UNLIMITED</div>}
-            {previewPass && plays && !plays.unlimited && <div data-testid="play-badge" style={{ color: plays.used >= plays.max ? "#ff6b6b" : "#5cf59a", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>{plays.used <= 0 ? plays.max + " PLAYS ON THIS PASS" : plays.used >= plays.max ? "LAST PLAY " + plays.used + "/" + plays.max : "PLAY " + plays.used + "/" + plays.max}</div>}
+            {previewPass && plays && !plays.unlimited && freeTime && (() => {
+              const left = Math.max(0, freeTime.total - freeTime.used - pendingSecs);
+              return left <= 120 ? <div data-testid="time-badge" style={{ color: "#ffb703", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} FREE PLAY LEFT</div> : null;
+            })()}
+            {previewPass && plays && !plays.unlimited && !freeTime && <div data-testid="play-badge" style={{ color: plays.used >= plays.max ? "#ff6b6b" : "#5cf59a", fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", marginTop: 2 }}>{plays.used <= 0 ? plays.max + " PLAYS ON THIS PASS" : plays.used >= plays.max ? "LAST PLAY " + plays.used + "/" + plays.max : "PLAY " + plays.used + "/" + plays.max}</div>}
             <div style={{ color: theme.text.secondary, fontSize: 10, fontWeight: 500, letterSpacing: 0 }}>Best {high.toLocaleString("en-US")}</div>
             <div style={{ color: "#8d93a3", fontSize: 9, fontWeight: 700, letterSpacing: "0.08em", marginTop: 2 }}>PLAYS {stats.plays.toLocaleString("en-US")} · CLEARS {stats.clears.toLocaleString("en-US")}</div>
           </div>
