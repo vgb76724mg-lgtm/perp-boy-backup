@@ -168,6 +168,9 @@ function RolledPaper(props: { px: number }) {
 }
 
 /* ================= Component ================= */
+// PREVIEW ONLY: ?layout=A|B|C picks a screen-layout option; default (no param) = current live layout.
+const LAYOUT: "cur" | "A" | "B" | "C" | "D" = (() => { try { const v = new URLSearchParams(window.location.search).get("layout"); return v === "A" || v === "B" || v === "C" || v === "D" ? v : "cur"; } catch { return "cur"; } })();
+const LAYOUT_GAP: number = LAYOUT === "A" ? 40 : 60;
 export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop, freeTime, onActiveTick }: { freeTime?: { used: number; total: number }; onActiveTick?: (seconds: number) => Promise<void>; publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
   const onPlayStartRef = useRef(onPlayStart);
   onPlayStartRef.current = onPlayStart;
@@ -185,6 +188,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   onLevelClearRef.current = onLevelClear;
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<Game>(newGame(STAGES[0]));
+  useEffect(() => { (window as unknown as { __pbGame?: () => Game }).__pbGame = () => gameRef.current; }, []);
   const inputRef = useRef<Input>({ left: false, right: false, up: false, down: false, throwReq: false, axis: 0, steerMul: CTRL_SPEED });
   const phaseRef = useRef<Phase>("start");
   const soundRef = useRef<boolean>(true);
@@ -1141,7 +1145,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   );
 
   return (
-    <div style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, height: "clamp(560px, 100dvh, 940px)", padding: "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 40px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
+    <div className={LAYOUT === "D" ? "pb-root-stable" : undefined} style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, height: LAYOUT === "cur" ? "clamp(560px, 100dvh, 940px)" : LAYOUT === "D" ? undefined : "clamp(560px, 100svh, 940px)", padding: LAYOUT === "C" ? "8px 2px 10px" : "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + " + (LAYOUT === "C" ? 22 : 40) + "px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
       <div style={{ width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div ref={rideRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{RIDE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} />)}</div>
         <div ref={noirRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={NOIR_CLIP.src} label={NOIR_CLIP.label} /></div>
@@ -1169,7 +1173,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           </div>
         </div>
 
-        <div ref={stageBoxRef} style={{ flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div ref={stageBoxRef} style={{ flex: "1 1 auto", minHeight: 0, ...(LAYOUT === "cur" || LAYOUT === "D" ? {} : { marginTop: "clamp(16px, calc((100svh - 600px) * 0.6), " + LAYOUT_GAP + "px)" }), display: "flex", alignItems: LAYOUT === "C" ? "flex-start" : "center", justifyContent: "center" }}>
           <div style={{ position: "relative", width: fit.w, height: fit.h, border: "1px solid " + theme.border.default, borderRadius: theme.radius.md, overflow: "hidden", lineHeight: 0 }}>
             <canvas
               ref={canvasRef}
