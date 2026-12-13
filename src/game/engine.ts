@@ -2759,7 +2759,7 @@ export function drawEnd(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, high:
     txt(ctx, r[1], W - 40, 32 + i * 11, r[2], 10, "right");
   });
   if (g.newHigh && Math.floor(t * 4) % 2 === 0) txt(ctx, "NEW PERSONAL BEST!", W / 2, 86, "#ff5fa2", 9, "center");
-  else if (clear && g.stage.id >= 5) txt(ctx, "ALL 5 LEVELS DONE!  LEVEL 6+ COMING SOON", W / 2, 86, "#c78cff", 9, "center");
+  else if (clear && g.stage.id >= 5) txt(ctx, "WORLD 1 DONE!  LEVEL 6: PARIS UNLOCKED!", W / 2, 86, "#c78cff", 9, "center");
   else if (clear && g.deliveries === g.subs) txt(ctx, "PERFECT ROUTE! +1000", W / 2, 86, "#7dff6a", 9, "center");
   else if (clear) txt(ctx, g.stage.teaser, W / 2, 86, "#5ff0ff", 9, "center");
   const view: BoardView = bv || { initials: DEFAULT_INITIALS, entries: [], savedRun: -1 };

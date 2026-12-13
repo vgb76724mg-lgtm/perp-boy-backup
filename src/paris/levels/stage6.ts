@@ -1,0 +1,41 @@
+import type { StageConfig } from "../game/types";
+
+/** World Tour: PARIS PANIC (v2). Same Levels 1-5 engine, speeds, lives and paper count; French cast + props. */
+export const stage6: StageConfig = {
+    id: 6, name: "PARIS PANIC", era: "CHAMPS-ELYSEES TWILIGHT", teaser: "BONUS ROUND: CHASE CAM!",
+    lots: ["blue", "orange", "haunted", "yellow", "blue", "orange", "haunted", "yellow", "blue", "orange", "haunted", "yellow"],
+    firstLot: 160, startNumber: 75, baseSpeed: 55.8, minSpeed: 44.6, maxSpeed: 99.0, startPapers: 10, lives: 3,
+    dogLots: [4, 9], dogSpeed: 80, dogAggro: 150, mowerSpeed: 22, mowerLots: [],
+    grates: [560, 1560], bundles: [600, 1250, 1700, 2100], curbBundles: [{ x: 30, y: 1450 }],
+    bricks: [], barriers: [],
+    turds: [{ x: 20, y: 900 }, { x: 8, y: 1610 }, { x: 24, y: 2250 }],
+    oldMen: [{ y: 300, kind: 0 }, { y: 830, kind: 1 }, { y: 1530, kind: 2 }, { y: 2060, kind: 3, crazy: true }],
+    cars: [{ y: 870, kind: "sedan", oncoming: true }, { y: 1560, kind: "beetle", oncoming: false }, { y: 2200, kind: "roadster", oncoming: true }],
+    carSpeedOncoming: 75, carSpeedSame: 25,
+    hazards: [
+      { kind: "bin", x: 8, y: 430 },
+      { kind: "cop", x: 16, y: 650 },
+      { kind: "drum", x: 4, y: 760 },
+      { kind: "skater", x: 60, y: 1000 },
+      { kind: "cone", x: 46, y: 960 }, { kind: "cone", x: 74, y: 1010 }, { kind: "cone", x: 50, y: 1060 },
+      { kind: "antifaWall", x: 15, y: 1180 },
+      { kind: "trolley", x: -4, y: 1330 },
+      { kind: "goth", x: 20, y: 1410 },
+      { kind: "tracksuit", x: 70, y: 1650 }, { kind: "tracksuit", x: 50, y: 1730 }, { kind: "tracksuit", x: 92, y: 1810 },
+      { kind: "cone", x: 60, y: 1690 }, { kind: "cone", x: 84, y: 1770 },
+      { kind: "pubmate", x: 10, y: 1910 },
+      { kind: "drum", x: 4, y: 1990 },
+      { kind: "plasterer", x: 70, y: 2150 },
+      { kind: "antifaWall", x: 15, y: 2310 },
+      { kind: "cop", x: 40, y: 2420 },
+    ],
+    mailShift: [], canDY: 74, canX: [],
+    bgm: "musketeer", stinger: false, lamps: true,
+    sky: ["rgba(255,120,170,0.22)", "rgba(150,90,200,0.10)", "rgba(40,30,90,0.10)"],
+    intro: ["CHAMPS-ELYSEES: LA POSTE BOXES +250", "OUT OF PAPERS? GRAB STRING ONIONS!"],
+    palette: {
+      lawn: "#b9ab8e", lawnDark: "#a3967a", lawnLight: "#cbbd9f", dirt: "#6a5a3c", flowerA: "#e8202a", flowerB: "#ffffff",
+      sidewalk: "#c8bfae", seam: "#8f8676", curb: "#ddd6c8", curbFace: "#7a7264", road: "#5a5048", roadSpeck: "#7a6e62", laneLine: "#f4f0e0",
+      walk: "#d4cab4", driveway: "#a89c86", tree: "#2f6a2c", treeLight: "#5a9a3e", trunk: "#8a7a5a", bush: "#2e6a30", bushLight: "#4e8e40",
+    },
+  };

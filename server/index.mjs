@@ -119,8 +119,8 @@ async function maybeResetDaily(id) {
   if (!id) return;
   await sql(
     `update passes set plays_used = 0, seconds_used = 0, last_tick_at = null, plays_reset_at = now(),
-       status = case when status = 'expired' and levels_completed < 5 then 'active' else status end
-     where id = $1 and label = $2 and unlocked_unlimited = false and status <> 'revoked' and levels_completed < 5
+       status = case when status = 'expired' and levels_completed < 10 then 'active' else status end
+     where id = $1 and label = $2 and unlocked_unlimited = false and status <> 'revoked' and levels_completed < 10
        and (plays_used > 0 or seconds_used > 0)
        and now() >= coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours'`,
     [id, PUBLIC_LABEL],
@@ -149,9 +149,9 @@ async function sessionFrom(req) {
   }
   Object.assign(plays, extras);
   if (pass.label === PUBLIC_LABEL && !extras.unlimited && (plays.playsUsed > 0 || Number(pass.seconds_used) > 0) && pass.next_reset_at) plays.nextResetAt = new Date(pass.next_reset_at).toISOString();
-  if (pass.status === "expired" || pass.levels_completed >= 5) {
+  if (pass.status === "expired" || pass.levels_completed >= 10) {
     if (pass.status !== "expired") await sql("update passes set status = 'expired' where id = $1", [pass.id]);
-    return { role: "tester", status: "expired", levelsCompleted: Number(pass.levels_completed), expired: true, ...plays, outOfPlays: outOfPlays && Number(pass.levels_completed) < 5 };
+    return { role: "tester", status: "expired", levelsCompleted: Number(pass.levels_completed), expired: true, ...plays, outOfPlays: outOfPlays && Number(pass.levels_completed) < 10 };
   }
   if (pass.status === "revoked") return { role: "tester", status: "revoked", levelsCompleted: Number(pass.levels_completed), ...plays };
   return { role: "tester", status: "active", levelsCompleted: Number(pass.levels_completed), passId: pass.id, ...plays, outOfPlays };
@@ -295,8 +295,8 @@ async function handleApi(req, res, url) {
     const found = await sql("select id, status, levels_completed, device_secret, expires_at, plays_used, max_plays from passes where token_hash = $1", [hash]);
     const pass = found[0];
     if (!pass) return json(res, 404, { error: "unknown" });
-    if (pass.status === "expired" || Number(pass.levels_completed) >= 5) {
-      const spent = Number(pass.plays_used) >= Number(pass.max_plays) && Number(pass.levels_completed) < 5;
+    if (pass.status === "expired" || Number(pass.levels_completed) >= 10) {
+      const spent = Number(pass.plays_used) >= Number(pass.max_plays) && Number(pass.levels_completed) < 10;
       return json(res, 200, { ok: false, reason: spent ? "out_of_plays" : "complete", levelsCompleted: Number(pass.levels_completed), playsUsed: Number(pass.plays_used), maxPlays: Number(pass.max_plays) });
     }
     if (pass.status === "revoked") return json(res, 200, { ok: false, reason: "revoked" });
@@ -364,7 +364,7 @@ async function handleApi(req, res, url) {
     // a pass that was closed only because its free plays ran out is re-opened; a pass that finished all 5 levels stays finished
     await sql(
       `update passes set unlocked_unlimited = true, unlocked_at = coalesce(unlocked_at, now()),
-         status = case when status = 'expired' and levels_completed < 5 then 'active' else status end
+         status = case when status = 'expired' and levels_completed < 10 then 'active' else status end
        where id = $1 and label = $2 and status <> 'revoked'`,
       [pid, PUBLIC_LABEL],
     );
@@ -375,15 +375,17 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && url.pathname === "/api/pass/progress") {
     const session = await sessionFrom(req);
     if (session.role === "tester" && (session.expired || session.status !== "active")) {
-      return json(res, 200, { expired: true, levelsCompleted: session.levelsCompleted || 5 });
+      return json(res, 200, { expired: true, levelsCompleted: session.levelsCompleted || 10 });
     }
     if (session.role !== "tester" || !session.passId) return json(res, 401, { error: "no-pass" });
     const level = Math.floor(Number(body.level));
-    if (level !== session.levelsCompleted + 1 || level < 1 || level > 5) {
+    if (level !== session.levelsCompleted + 1 || level < 1 || level > 10) {
       return json(res, 200, { ok: true, levelsCompleted: session.levelsCompleted, expired: false });
     }
-    const next = session.levelsCompleted + 1;
-    const status = next >= 5 ? "expired" : "active";
+    let next = session.levelsCompleted + 1;
+    // 10-LEVEL MERGE: a private tester pass finishes after Level 10; a public-drop pass never ends on a full clear (its 15-min meter is the only limit) and starts a fresh 1-10 run
+    const status = next >= 10 && session.publicDrop !== true ? "expired" : "active";
+    if (next >= 10 && session.publicDrop === true) next = 0;
     await sql("update passes set levels_completed = $2, status = $3 where id = $1 and status = 'active'", [session.passId, next, status]);
     void record("clear", req, await cookieKey(), { passId: session.passId, level: next });
     return json(res, 200, { ok: true, levelsCompleted: next, expired: status === "expired" });
@@ -398,7 +400,7 @@ async function handleApi(req, res, url) {
     if (!pid) return json(res, 200, { ok: false, reason: session.status === "revoked" ? "revoked" : "complete", playsUsed: session.playsUsed, maxPlays: session.maxPlays, playsRemaining: 0, ...xtra });
     // atomic: only an active pass with plays left is incremented, so a refresh or a second tab can never get a 6th play
     const bumped = await sql(
-      "update passes set plays_used = plays_used + 1 where id = $1 and status = 'active' and levels_completed < 5 and (unlocked_unlimited or (label = $2 and seconds_used < $3::int) or (label is distinct from $2 and plays_used < max_plays)) returning plays_used, max_plays, unlocked_unlimited, seconds_used, label",
+      "update passes set plays_used = plays_used + 1 where id = $1 and status = 'active' and levels_completed < 10 and (unlocked_unlimited or (label = $2 and seconds_used < $3::int) or (label is distinct from $2 and plays_used < max_plays)) returning plays_used, max_plays, unlocked_unlimited, seconds_used, label",
       [pid, PUBLIC_LABEL, await freeSeconds()],
     );
     if (bumped[0]) await sql("update passes set plays_reset_at = now() where id = $1 and label = $2 and plays_reset_at is null", [pid, PUBLIC_LABEL]);
@@ -427,7 +429,7 @@ async function handleApi(req, res, url) {
       await sql("update passes set status = 'expired' where id = $1 and status = 'active'", [pid]);
       return json(res, 200, { ok: false, reason: "out_of_plays", playsUsed: used, maxPlays: max, playsRemaining: 0, ...xtra });
     }
-    if (p && p.label !== PUBLIC_LABEL && p.unlocked_unlimited !== true && used >= max && Number(p.levels_completed) < 5) {
+    if (p && p.label !== PUBLIC_LABEL && p.unlocked_unlimited !== true && used >= max && Number(p.levels_completed) < 10) {
       return json(res, 200, { ok: false, reason: "out_of_plays", playsUsed: used, maxPlays: max, playsRemaining: 0, ...xtra });
     }
     return json(res, 200, { ok: false, reason: p?.status === "revoked" ? "revoked" : "complete", playsUsed: used, maxPlays: max, playsRemaining: Math.max(0, max - used), ...xtra });

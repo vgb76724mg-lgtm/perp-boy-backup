@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
-import PerpBoy from "../ui/PerpBoy";
+import PerpBoy from "./world";
 import { claimPass, claimPublicDrop, readSession, reportLevelClear, sendTick, startPlay, stripPassFromUrl, unlockFollow } from "./api";
 import { outOfPlaysTweetUrl, followUrl, followShareTweetUrl } from "../share";
 import { loadBest } from "../game/engine";
@@ -209,7 +209,7 @@ export function PreviewApp() {
   if (reason === "paused") return <GateCard title="PUBLIC X DROP PAUSED" body="Public X Drop paused — private invite pass required. Ask the creator on X for your private invite link." />;
   if (reason === "busy") return <GateCard title="PERP BOY IS BUSY" body="Too many plays were claimed from this connection just now. Give it a little while, then tap the link again." />;
   if (reason === "claimed") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview link is locked to the first phone that opened it. A forwarded link cannot be played." />;
-  if (reason === "complete") return <GateCard title="PRIVATE PREVIEW COMPLETE — THANKS FOR TESTING PERP BOY!" body="This pass has finished its 5-level playthrough and will not start again." />;
+  if (reason === "complete") return <GateCard title="PRIVATE PREVIEW COMPLETE — THANKS FOR TESTING PERP BOY!" body="This pass has finished its 10-level playthrough and will not start again." />;
   if (reason === "expired") return <GateCard title="THIS INVITE HAS EXPIRED" body="The link was not opened in time. Ask for a fresh pass." />;
   if (reason === "revoked") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview pass was closed by the host." />;
   if (reason === "outofplays" && follow.publicDrop && follow.handle !== "") {

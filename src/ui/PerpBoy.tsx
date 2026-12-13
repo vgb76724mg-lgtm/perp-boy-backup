@@ -171,7 +171,7 @@ function RolledPaper(props: { px: number }) {
 // PREVIEW ONLY: ?layout=A|B|C picks a screen-layout option; default (no param) = current live layout.
 const LAYOUT: "cur" | "A" | "B" | "C" | "D" = (() => { try { const v = new URLSearchParams(window.location.search).get("layout"); return v === "A" || v === "B" || v === "C" || v === "D" ? v : "cur"; } catch { return "cur"; } })();
 const LAYOUT_GAP: number = LAYOUT === "A" ? 40 : 60;
-export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop, freeTime, onActiveTick }: { freeTime?: { used: number; total: number }; onActiveTick?: (seconds: number) => Promise<void>; publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
+export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop, freeTime, onActiveTick, onWorldComplete, startSel }: { onWorldComplete?: () => void; startSel?: number; freeTime?: { used: number; total: number }; onActiveTick?: (seconds: number) => Promise<void>; publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
   const onPlayStartRef = useRef(onPlayStart);
   onPlayStartRef.current = onPlayStart;
   // 15-minute free-play meter: counts only seconds where a run is actually playing (not paused, not on menus, tab visible).
@@ -185,6 +185,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const playPendingRef = useRef(false);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onLevelClearRef = useRef(onLevelClear);
+  const onWorldCompleteRef = useRef(onWorldComplete);
+  onWorldCompleteRef.current = onWorldComplete;
   onLevelClearRef.current = onLevelClear;
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<Game>(newGame(STAGES[0]));
@@ -245,6 +247,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const [showBoard, setShowBoard] = useState<boolean>(false);
   const [restartArmed, setRestartArmed] = useState<boolean>(false);
   const [stageIdx, setStageIdx] = useState<number>(0);
+  // 10-LEVEL MERGE: dev level jump / returning from Paris lands on a chosen Mk 1 level; audio is released when the world switches
+  useEffect(() => { if (typeof startSel === "number" && startSel > 0 && startSel < STAGES.length) { setSel(startSel); stageIdxRef.current = startSel; gameRef.current = newGame(STAGES[startSel]); setStageIdx(startSel); } }, []);
+  useEffect(() => () => { try { void audioRef.current?.close(); } catch { /* ignore */ } }, []);
   const titleUiRef = useRef<TitleUi>({ sel: 0, board: false });
   const [scoreEntries, setScoreEntries] = useState<ScoreEntry[]>([]);
   const [savedRun, setSavedRun] = useState<number>(-1);
@@ -680,6 +685,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (performance.now() - endAtRef.current < 700) return;
       if (ph === "clear") {
         if (stageIdxRef.current < STAGES.length - 1) startGame(stageIdxRef.current + 1, true);
+        else if (onWorldCompleteRef.current) { stopVoice(); onWorldCompleteRef.current(); }
         else { stopVoice(); setSel(0); stageIdxRef.current = 0; gameRef.current = newGame(STAGES[0]); setStageIdx(0); setPhase("start"); }
       } else startGame(stageIdxRef.current);
       return;
@@ -945,7 +951,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           } // muted: the stinger is NOT consumed (it can still fire if sound comes back on before the finish)
         }
         if (ev) {
-          setStats(recordFinish(g.score, g.stage.id, ev === "clear" && g.stage.id === STAGES.length));
+          setStats(recordFinish(g.score, g.stage.id, ev === "clear" && g.stage.id === STAGES.length && !onWorldCompleteRef.current));
           if (ev === "clear" && onLevelClearRef.current) onLevelClearRef.current(g.stage.id);
           if (g.score > highRef.current) { highRef.current = g.score; g.newHigh = true; setHigh(g.score); saveBest(g.score); }
           resetInput();
@@ -1121,7 +1127,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     cursor: "pointer",
     lineHeight: 1.25,
   });
-  const overlayLabel = phase === "start" ? (showBoard ? "" : "START LEVEL " + (sel + 1)) : phase === "paused" ? "RESUME" : phase === "over" ? "PLAY AGAIN" : phase === "clear" ? (stageIdx < STAGES.length - 1 ? "NEXT: LEVEL " + (stageIdx + 2) + " ▶" : "BACK TO TITLE") : "";
+  const overlayLabel = phase === "start" ? (showBoard ? "" : "START LEVEL " + (sel + 1)) : phase === "paused" ? "RESUME" : phase === "over" ? "PLAY AGAIN" : phase === "clear" ? (stageIdx < STAGES.length - 1 ? "NEXT: LEVEL " + (stageIdx + 2) + " ▶" : onWorldComplete ? "NEXT: LEVEL 6 PARIS ▶" : "BACK TO TITLE") : "";
   const onScoreboard = phase === "over" || phase === "clear" || (phase === "start" && showBoard);
   const clearedAll = phase === "clear" && stageIdx >= STAGES.length - 1 ? true : phase === "start" && stats.clearedAll;
   const shareScore = phase === "over" || phase === "clear" ? Math.floor(gameRef.current.score) : stats.lastScore;
@@ -1394,7 +1400,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         <div data-testid="promo-overlay" style={{ position: "fixed", left: 0, right: 0, top: 0, bottom: 0, zIndex: 70, background: "rgba(3,5,10,0.88)", display: "flex", alignItems: "center", justifyContent: "center", padding: 10, boxSizing: "border-box", fontFamily: theme.font.family }}>
           <div data-testid="promo-card" style={{ position: "relative", width: "min(94vw, 380px)", maxHeight: "96%", overflow: "hidden", boxSizing: "border-box", background: "linear-gradient(180deg, #101830 0%, #0a1020 100%)", border: "3px solid #ffd23f", borderRadius: 16, padding: "12px 12px 12px", color: "#f5f7fa", textAlign: "center", boxShadow: "0 0 0 2px #1a1206, 0 10px 30px rgba(0,0,0,0.7)" }}>
             <button data-testid="promo-close" aria-label="Skip advert" onClick={() => { setPromoOn(false); blurActive(); if (promoFromClearRef.current) { promoFromClearRef.current = false; if (phaseRef.current === "clear") startGame(stageIdxRef.current + 1, true); } }} style={{ ...noSelect, position: "absolute", right: 8, top: 8, width: 34, height: 34, borderRadius: "50%", border: "2px solid #ffd23f", background: "rgba(10,16,32,0.95)", color: "#ffd23f", fontWeight: 800, fontSize: 16, lineHeight: 1, cursor: "pointer", zIndex: 2 }}>✕</button>
-            <div style={{ display: "inline-block", background: "#ffd166", color: "#0b0907", borderRadius: 999, padding: "3px 12px", fontSize: 11, fontWeight: 800, letterSpacing: "0.12em" }}>COMING SOON</div>
+            <div style={{ display: "inline-block", background: "#ffd166", color: "#0b0907", borderRadius: 999, padding: "3px 12px", fontSize: 11, fontWeight: 800, letterSpacing: "0.12em" }}>UNLOCKS AT LEVEL 6</div>
             <div style={{ marginTop: 6, fontWeight: 800, fontSize: 24, lineHeight: 1.05, letterSpacing: "0.04em", color: "#ffd23f", textShadow: "2px 2px 0 #000, 0 0 12px rgba(255,183,3,0.55)" }}>PERP BOY</div>
             <div style={{ fontWeight: 800, fontSize: 20, lineHeight: 1.1, letterSpacing: "0.14em", color: "#ffffff", textShadow: "2px 2px 0 #000" }}>PARIS PANIC</div>
             <div style={{ marginTop: 4, fontWeight: 800, fontSize: 13, color: "#5cf59a", letterSpacing: "0.03em" }}>New city. Same chaos. More placards.</div>
@@ -1404,7 +1410,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               <img src="/promo/minder.webp" alt="" draggable={false} style={{ position: "absolute", left: "26.6%", bottom: 2, height: 120, pointerEvents: "none", filter: "drop-shadow(2px 2px 2px rgba(20,20,30,0.35))" }} />
               <img src="/promo/blocsign.webp" alt="" draggable={false} style={{ position: "absolute", left: "1.7%", bottom: 4, height: 106, pointerEvents: "none", filter: "drop-shadow(2px 2px 2px rgba(20,20,30,0.35))" }} />
             </div>
-            <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, color: "#c8d0dc", letterSpacing: "0.02em" }}>Bo By-then and Minder A are heading to Paris.</div>
+            <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, color: "#c8d0dc", letterSpacing: "0.02em" }}>Beat Level 5 to unlock Paris: Levels 6 to 10!</div>
             <a data-testid="promo-follow" href="https://x.com/gav1n444" target="_blank" rel="noopener noreferrer" style={{ ...noSelect, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 8, minHeight: 46, borderRadius: 12, background: "linear-gradient(180deg, #22c55e, #16a34a)", color: "#031a0a", fontWeight: 800, fontSize: 15, letterSpacing: "0.04em", textDecoration: "none", boxShadow: "0 0 10px 2px rgba(34,197,94,0.55)" }}>Follow @gav1n444 for the drop</a>
             <button data-testid="promo-continue" onClick={() => { setPromoOn(false); blurActive(); if (promoFromClearRef.current) { promoFromClearRef.current = false; if (phaseRef.current === "clear") startGame(stageIdxRef.current + 1, true); } }} style={{ ...noSelect, marginTop: 8, width: "100%", minHeight: 42, borderRadius: 12, border: "2px solid #ffd23f", background: "rgba(10,16,32,0.92)", color: "#ffd23f", fontFamily: theme.font.family, fontWeight: 800, fontSize: 14, letterSpacing: "0.06em", cursor: "pointer" }}>CONTINUE ▶</button>
           </div>
