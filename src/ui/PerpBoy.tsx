@@ -206,6 +206,10 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const noirElRef = useRef<HTMLAudioElement | null>(null); // Dark Noir Bell: title / stage clear / game over / Top 5
   const noirGainRef = useRef<GainNode | null>(null);   // Dark Noir track fader
   const noirOkRef = useRef<boolean>(false);
+  const introRootRef = useRef<HTMLDivElement | null>(null);
+  const introElRef = useRef<HTMLAudioElement | null>(null);   // PREVIEW layout D: Red Right Hand Pro V2 (loop-smoothed) on the title / start screen
+  const introGainRef = useRef<GainNode | null>(null);
+  const introOkRef = useRef<boolean>(false);
   const bgmRunRef = useRef<boolean>(false);   // the scheduler has started the music (so the iOS unlock touch must not pause it)
   const duckRef = useRef<GainNode | null>(null);
   const voiceRootRef = useRef<HTMLDivElement | null>(null);
@@ -254,6 +258,16 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   useEffect(() => { try { const v = Number(window.localStorage.getItem("pb_raise_mm_v1")); if (Number.isFinite(v)) setRaiseMm(Math.max(0, Math.min(10, v))); } catch { /* storage unavailable */ } }, []);
   const changeRaise = useCallback((v: number): void => { const c = Math.max(0, Math.min(10, v)); setRaiseMm(c); try { window.localStorage.setItem("pb_raise_mm_v1", String(c)); } catch { /* storage unavailable */ } }, []);
   const raisePx = LAYOUT === "D" ? Math.round(raiseMm * 3.78) : 0;
+  // PREVIEW layout D: "COMING SOON: PERP BOY - PARIS PANIC" house-ad card, shown once per visit in the between-level slot after Level 2
+  const [promoOn, setPromoOn] = useState<boolean>(false);
+  const promoShownRef = useRef<boolean>(false);
+  const promoOnRef = useRef<boolean>(false);
+  const promoFromClearRef = useRef<boolean>(false);
+  promoOnRef.current = promoOn;
+  useEffect(() => {
+    if (LAYOUT !== "D") return;
+    try { if (new URLSearchParams(window.location.search).get("promo") === "1") { promoShownRef.current = true; setPromoOn(true); } } catch { /* ignore */ }
+  }, []);
   // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-10 mm; drag up = raise more.
   const dockRowRef = useRef<HTMLDivElement | null>(null);
   const [stripH, setStripH] = useState<number>(200);
@@ -435,6 +449,23 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               if (np && typeof np.then === "function") np.then(ndone, ndone); else ndone();
             }
           } catch { noirOkRef.current = false; }
+          if (LAYOUT === "D") {
+            try {
+              const iroot = introRootRef.current;
+              const iel = iroot ? (iroot.querySelector("audio") as HTMLAudioElement | null) : null;
+              if (iel) {
+                const isrc = ac.createMediaElementSource(iel);
+                const ig = ac.createGain(); ig.gain.setValueAtTime(0, ac.currentTime); ig.connect(bus);
+                isrc.connect(ig);
+                iel.loop = true; iel.preload = "auto";
+                introElRef.current = iel; introGainRef.current = ig; introOkRef.current = true;
+                iel.muted = true;
+                const ip = iel.play();
+                const idone = (): void => { if (!bgmRunRef.current) { try { iel.pause(); iel.currentTime = 0; } catch { /* element gone */ } } iel.muted = false; };
+                if (ip && typeof ip.then === "function") ip.then(idone, idone); else idone();
+              }
+            } catch { introOkRef.current = false; }
+          }
         }
       }
       const ac = audioRef.current;
@@ -640,6 +671,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   // end screens: Level Clear -> next level (Level 5 -> title), Game Over -> same level again (700 ms debounce so the scoreboard is never skipped)
   const advance = useCallback((): void => {
     const ph = phaseRef.current;
+    if (promoOnRef.current) return; // house-ad card is showing: ignore NEXT / key advances until it is dismissed
+    if (LAYOUT === "D" && ph === "clear" && stageIdxRef.current === 1 && !promoShownRef.current) {
+      if (performance.now() - endAtRef.current < 700) return;
+      promoShownRef.current = true; promoFromClearRef.current = true; setPromoOn(true); return;
+    }
     if (ph === "clear" || ph === "over") {
       if (performance.now() - endAtRef.current < 700) return;
       if (ph === "clear") {
@@ -719,9 +755,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (!el) return;
       try { el.loop = true; const pr = el.play(); if (pr && typeof pr.catch === "function") pr.catch(() => { /* retried next tick */ }); } catch { /* retried next tick */ }
     };
-    const MODES: string[] = ["menu", "synth", "musketeer", "bluegrass", "pogues"];
-    const gainOf = (m: string): GainNode | null => m === "menu" ? (noirOkRef.current ? noirGainRef.current : null) : m === "synth" ? synthGainRef.current : (rideRef.current[m] ? rideRef.current[m].g : null);
-    const elOf = (m: string): HTMLAudioElement | null => m === "menu" ? (noirOkRef.current ? noirElRef.current : null) : m === "synth" ? null : (rideRef.current[m] ? rideRef.current[m].el : null);
+    const MODES: string[] = ["menu", "intro", "synth", "musketeer", "bluegrass", "pogues"];
+    const gainOf = (m: string): GainNode | null => m === "menu" ? (noirOkRef.current ? noirGainRef.current : null) : m === "intro" ? (introOkRef.current ? introGainRef.current : null) : m === "synth" ? synthGainRef.current : (rideRef.current[m] ? rideRef.current[m].g : null);
+    const elOf = (m: string): HTMLAudioElement | null => m === "menu" ? (noirOkRef.current ? noirElRef.current : null) : m === "intro" ? (introOkRef.current ? introElRef.current : null) : m === "synth" ? null : (rideRef.current[m] ? rideRef.current[m].el : null);
     const id = window.setInterval(() => {
       const ac = audioRef.current;
       const bus = musicBusRef.current;
@@ -755,6 +791,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         else { bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now); bus.gain.linearRampToValueAtTime(0.16 * MIX_MUSIC * MIX_MASTER * level, now + BGM_LEVEL_RAMP_S); }
       }
       let wantMode = "menu";
+      if (!isRide && LAYOUT === "D" && ph === "start" && introOkRef.current) wantMode = "intro";
       if (isRide) {
         const k = gameRef.current.stage.bgm;
         const tr = rideRef.current[k];
@@ -1191,6 +1228,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       <div style={{ width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div ref={rideRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{RIDE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} />)}</div>
         <div ref={noirRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={NOIR_CLIP.src} label={NOIR_CLIP.label} /></div>
+        {LAYOUT === "D" && <div ref={introRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src="/audio/music_rrh_intro_loop.mp3" label="Red Right Hand Pro V2 title loop" /></div>}
         <div ref={stingerRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={STINGER_CLIP.src} label={STINGER_CLIP.label} /></div>
         <div ref={voiceRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{VOICE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} />)}</div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 6, flex: "0 0 auto" }}>
@@ -1349,6 +1387,28 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             <button style={{ ...small, minHeight: 38 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset (0)</button>
             <div style={{ fontSize: 10, opacity: 0.7, textAlign: "center", padding: "0 6px" }}>0-10 mm, saved on this phone</div>
             <button style={{ ...small, minHeight: 38, background: "#3ee07a", color: "#05230f", border: "none" }} onClick={() => { setShowSettings(false); blurActive(); }}>Done</button>
+          </div>
+        </div>
+      )}
+      {LAYOUT === "D" && promoOn && (
+        <div data-testid="promo-overlay" style={{ position: "fixed", left: 0, right: 0, top: 0, bottom: 0, zIndex: 70, background: "rgba(3,5,10,0.88)", display: "flex", alignItems: "center", justifyContent: "center", padding: 10, boxSizing: "border-box", fontFamily: theme.font.family }}>
+          <div data-testid="promo-card" style={{ position: "relative", width: "min(94vw, 380px)", maxHeight: "96%", overflow: "hidden", boxSizing: "border-box", background: "linear-gradient(180deg, #101830 0%, #0a1020 100%)", border: "3px solid #ffd23f", borderRadius: 16, padding: "12px 12px 12px", color: "#f5f7fa", textAlign: "center", boxShadow: "0 0 0 2px #1a1206, 0 10px 30px rgba(0,0,0,0.7)" }}>
+            <button data-testid="promo-close" aria-label="Skip advert" onClick={() => { setPromoOn(false); blurActive(); if (promoFromClearRef.current) { promoFromClearRef.current = false; if (phaseRef.current === "clear") startGame(stageIdxRef.current + 1, true); } }} style={{ ...noSelect, position: "absolute", right: 8, top: 8, width: 34, height: 34, borderRadius: "50%", border: "2px solid #ffd23f", background: "rgba(10,16,32,0.95)", color: "#ffd23f", fontWeight: 800, fontSize: 16, lineHeight: 1, cursor: "pointer", zIndex: 2 }}>✕</button>
+            <div style={{ display: "inline-block", background: "#ffd166", color: "#0b0907", borderRadius: 999, padding: "3px 12px", fontSize: 11, fontWeight: 800, letterSpacing: "0.12em" }}>COMING SOON</div>
+            <div style={{ marginTop: 6, fontWeight: 800, fontSize: 24, lineHeight: 1.05, letterSpacing: "0.04em", color: "#ffd23f", textShadow: "2px 2px 0 #000, 0 0 12px rgba(255,183,3,0.55)" }}>PERP BOY</div>
+            <div style={{ fontWeight: 800, fontSize: 20, lineHeight: 1.1, letterSpacing: "0.14em", color: "#ffffff", textShadow: "2px 2px 0 #000" }}>PARIS PANIC</div>
+            <div style={{ marginTop: 4, fontWeight: 800, fontSize: 13, color: "#5cf59a", letterSpacing: "0.03em" }}>New city. Same chaos. More placards.</div>
+            <div style={{ position: "relative", height: 156, marginTop: 6, borderRadius: 12, overflow: "hidden", background: "linear-gradient(180deg, #2a3358 0%, #4a3f6b 66%, #3b3a48 67%, #2b2b36 100%)", border: "1px solid #3a4468" }}>
+              <img src="/promo/blocsign.webp" alt="" draggable={false} style={{ position: "absolute", left: 6, bottom: 4, height: 104, pointerEvents: "none" }} />
+              <img src="/promo/rabbler.webp" alt="" draggable={false} style={{ position: "absolute", right: 6, bottom: 4, height: 104, pointerEvents: "none" }} />
+              <img src="/promo/van.webp" alt="" draggable={false} style={{ position: "absolute", left: "57%", bottom: 30, height: 84, transform: "translateX(-50%)", pointerEvents: "none" }} />
+              <img src="/promo/itch.webp" alt="" draggable={false} style={{ position: "absolute", left: "calc(57% + 50px)", bottom: 28, height: 32, pointerEvents: "none" }} />
+              <img src="/promo/minder.webp" alt="" draggable={false} style={{ position: "absolute", left: 58, bottom: 2, height: 118, pointerEvents: "none" }} />
+              <img src="/promo/bo_gown.webp" alt="" draggable={false} style={{ position: "absolute", left: 104, bottom: 2, height: 122, pointerEvents: "none" }} />
+            </div>
+            <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, color: "#c8d0dc", letterSpacing: "0.02em" }}>Bo By-then, Minder A, the lime van and Itch are on their way.</div>
+            <a data-testid="promo-follow" href="https://x.com/gav1n444" target="_blank" rel="noopener noreferrer" style={{ ...noSelect, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 8, minHeight: 46, borderRadius: 12, background: "linear-gradient(180deg, #22c55e, #16a34a)", color: "#031a0a", fontWeight: 800, fontSize: 15, letterSpacing: "0.04em", textDecoration: "none", boxShadow: "0 0 10px 2px rgba(34,197,94,0.55)" }}>Follow @gav1n444 for the drop</a>
+            <button data-testid="promo-continue" onClick={() => { setPromoOn(false); blurActive(); if (promoFromClearRef.current) { promoFromClearRef.current = false; if (phaseRef.current === "clear") startGame(stageIdxRef.current + 1, true); } }} style={{ ...noSelect, marginTop: 8, width: "100%", minHeight: 42, borderRadius: 12, border: "2px solid #ffd23f", background: "rgba(10,16,32,0.92)", color: "#ffd23f", fontFamily: theme.font.family, fontWeight: 800, fontSize: 14, letterSpacing: "0.06em", cursor: "pointer" }}>CONTINUE ▶</button>
           </div>
         </div>
       )}
