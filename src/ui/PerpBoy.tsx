@@ -1399,14 +1399,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             <div style={{ fontWeight: 800, fontSize: 20, lineHeight: 1.1, letterSpacing: "0.14em", color: "#ffffff", textShadow: "2px 2px 0 #000" }}>PARIS PANIC</div>
             <div style={{ marginTop: 4, fontWeight: 800, fontSize: 13, color: "#5cf59a", letterSpacing: "0.03em" }}>New city. Same chaos. More placards.</div>
             <div style={{ position: "relative", height: 156, marginTop: 6, borderRadius: 12, overflow: "hidden", background: "linear-gradient(180deg, #2a3358 0%, #4a3f6b 66%, #3b3a48 67%, #2b2b36 100%)", border: "1px solid #3a4468" }}>
-              <img src="/promo/blocsign.webp" alt="" draggable={false} style={{ position: "absolute", left: 6, bottom: 4, height: 104, pointerEvents: "none" }} />
-              <img src="/promo/rabbler.webp" alt="" draggable={false} style={{ position: "absolute", right: 6, bottom: 4, height: 104, pointerEvents: "none" }} />
-              <img src="/promo/van.webp" alt="" draggable={false} style={{ position: "absolute", left: "57%", bottom: 30, height: 84, transform: "translateX(-50%)", pointerEvents: "none" }} />
-              <img src="/promo/itch.webp" alt="" draggable={false} style={{ position: "absolute", left: "calc(57% + 50px)", bottom: 28, height: 32, pointerEvents: "none" }} />
-              <img src="/promo/minder.webp" alt="" draggable={false} style={{ position: "absolute", left: 58, bottom: 2, height: 118, pointerEvents: "none" }} />
-              <img src="/promo/bo_gown.webp" alt="" draggable={false} style={{ position: "absolute", left: 104, bottom: 2, height: 122, pointerEvents: "none" }} />
+              <img src="/promo/paris_backdrop.webp" alt="" draggable={false} style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", objectFit: "cover", pointerEvents: "none" }} />
+              <img src="/promo/bo_gown.webp" alt="" draggable={false} style={{ position: "absolute", left: "44.1%", bottom: 2, height: 122, pointerEvents: "none", filter: "drop-shadow(2px 2px 2px rgba(20,20,30,0.35))" }} />
+              <img src="/promo/minder.webp" alt="" draggable={false} style={{ position: "absolute", left: "26.6%", bottom: 2, height: 120, pointerEvents: "none", filter: "drop-shadow(2px 2px 2px rgba(20,20,30,0.35))" }} />
+              <img src="/promo/blocsign.webp" alt="" draggable={false} style={{ position: "absolute", left: "1.7%", bottom: 4, height: 106, pointerEvents: "none", filter: "drop-shadow(2px 2px 2px rgba(20,20,30,0.35))" }} />
             </div>
-            <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, color: "#c8d0dc", letterSpacing: "0.02em" }}>Bo By-then, Minder A, the lime van and Itch are on their way.</div>
+            <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, color: "#c8d0dc", letterSpacing: "0.02em" }}>Bo By-then and Minder A are heading to Paris.</div>
             <a data-testid="promo-follow" href="https://x.com/gav1n444" target="_blank" rel="noopener noreferrer" style={{ ...noSelect, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 8, minHeight: 46, borderRadius: 12, background: "linear-gradient(180deg, #22c55e, #16a34a)", color: "#031a0a", fontWeight: 800, fontSize: 15, letterSpacing: "0.04em", textDecoration: "none", boxShadow: "0 0 10px 2px rgba(34,197,94,0.55)" }}>Follow @gav1n444 for the drop</a>
             <button data-testid="promo-continue" onClick={() => { setPromoOn(false); blurActive(); if (promoFromClearRef.current) { promoFromClearRef.current = false; if (phaseRef.current === "clear") startGame(stageIdxRef.current + 1, true); } }} style={{ ...noSelect, marginTop: 8, width: "100%", minHeight: 42, borderRadius: 12, border: "2px solid #ffd23f", background: "rgba(10,16,32,0.92)", color: "#ffd23f", fontFamily: theme.font.family, fontWeight: 800, fontSize: 14, letterSpacing: "0.06em", cursor: "pointer" }}>CONTINUE ▶</button>
           </div>
