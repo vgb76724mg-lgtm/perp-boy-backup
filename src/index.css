@@ -27,3 +27,6 @@ body {
 /* Option D: lock the game height to the stable "toolbars showing" viewport so X's in-app toolbar showing/hiding never resizes the game box. */
 .pb-root-stable { height: clamp(560px, 100vh, 940px); }
 @supports (height: 100svh) { .pb-root-stable { height: clamp(560px, 100svh, 940px); } }
+
+@keyframes pbPlumbPulse { 0%, 100% { box-shadow: 0 0 4px 1px rgba(255,210,63,0.5); opacity: 0.55; } 50% { box-shadow: 0 0 12px 4px rgba(255,210,63,0.95); opacity: 1; } }
+.pb-plumb-pulse { animation: pbPlumbPulse 0.9s ease-in-out infinite; opacity: 1 !important; }

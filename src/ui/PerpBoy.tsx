@@ -248,6 +248,48 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   useEffect(() => { titleUiRef.current = { sel, board: showBoard }; if (phaseRef.current === "start") { stageIdxRef.current = sel; gameRef.current = newGame(STAGES[sel]); setStageIdx(sel); } }, [sel, showBoard]);
   const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
   const [tilt, setTilt] = useState<number>(0);
+  // PREVIEW (layout D): "Raise controls" 0-10 mm (about 3.78 CSS px per mm), saved per device in localStorage
+  const [raiseMm, setRaiseMm] = useState<number>(0);
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+  useEffect(() => { try { const v = Number(window.localStorage.getItem("pb_raise_mm_v1")); if (Number.isFinite(v)) setRaiseMm(Math.max(0, Math.min(10, v))); } catch { /* storage unavailable */ } }, []);
+  const changeRaise = useCallback((v: number): void => { const c = Math.max(0, Math.min(10, v)); setRaiseMm(c); try { window.localStorage.setItem("pb_raise_mm_v1", String(c)); } catch { /* storage unavailable */ } }, []);
+  const raisePx = LAYOUT === "D" ? Math.round(raiseMm * 3.78) : 0;
+  // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-10 mm; drag up = raise more.
+  const dockRowRef = useRef<HTMLDivElement | null>(null);
+  const [stripH, setStripH] = useState<number>(200);
+  const [plumbOn, setPlumbOn] = useState<boolean>(false);
+  const plumbRef = useRef<{ id: number; y0: number; x0: number; mm0: number; engaged: boolean } | null>(null);
+  // Discovery hint: on the start screen of the first 2 sessions (page loads, counted in localStorage) pulse the strip + label for ~4s
+  const [hintOn, setHintOn] = useState<boolean>(false);
+  const [tipsOn, setTipsOn] = useState<boolean>(false);
+  const hintTimer = useRef<number>(0);
+  const startHint = useCallback((): void => {
+    try {
+      const n = Number(window.localStorage.getItem("pb_plumb_hint_v1") ?? "0") || 0;
+      if (n < 2) { window.localStorage.setItem("pb_plumb_hint_v1", String(n + 1)); setHintOn(true); window.clearTimeout(hintTimer.current); hintTimer.current = window.setTimeout(() => setHintOn(false), 4200); }
+    } catch { /* storage unavailable */ }
+  }, []);
+  useEffect(() => {
+    if (LAYOUT !== "D") return;
+    try {
+      if (window.localStorage.getItem("pb_tips_seen_v1") === "1") startHint(); else setTipsOn(true);
+    } catch { /* storage unavailable */ }
+    return () => window.clearTimeout(hintTimer.current);
+  }, [startHint]);
+  const closeTips = useCallback((): void => {
+    setTipsOn(false);
+    let first = false;
+    try { first = window.localStorage.getItem("pb_tips_seen_v1") !== "1"; window.localStorage.setItem("pb_tips_seen_v1", "1"); } catch { /* storage unavailable */ }
+    if (first) startHint();
+  }, [startHint]);
+  const hintShow = hintOn && phase === "start" && !plumbOn;
+  useEffect(() => {
+    if (LAYOUT !== "D") return;
+    const m = (): void => { const el = dockRowRef.current; if (el) setStripH(Math.max(60, Math.round(el.getBoundingClientRect().top - 4 - 72))); };
+    m(); const t = window.setTimeout(m, 300);
+    window.addEventListener("resize", m);
+    return () => { window.clearTimeout(t); window.removeEventListener("resize", m); };
+  }, [raisePx]);
   const [fit, setFit] = useState<{ w: number; h: number }>({ w: W, h: H });
 
   const setPhase = useCallback((p: Phase): void => { phaseRef.current = p; setPhaseState(p); }, []);
@@ -1168,6 +1210,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           </div>
           <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
             {(phase === "clear" || phase === "over") && <button style={small} onClick={() => { goMenu(); blurActive(); }}>Menu</button>}
+            {LAYOUT === "D" && <button aria-label="Tips" data-testid="tips-btn" style={{ ...small, padding: "0 8px", minWidth: 36 }} onClick={() => { if (phaseRef.current === "playing") togglePause(); setTipsOn(true); blurActive(); }}>?</button>}
+            {LAYOUT === "D" && <button aria-label="Settings" data-testid="settings-btn" style={{ ...small, padding: "0 8px", minWidth: 40 }} onClick={() => { if (phaseRef.current === "playing") togglePause(); setShowSettings(true); blurActive(); }}>⚙</button>}
             <button style={small} onClick={() => { toggleSound(); blurActive(); }}>{soundOn ? "Sound" : "Muted"}</button>
             <button style={{ ...small, ...(restartArmed ? { background: "#7a0a14", color: "#ffffff", border: "1px solid #ff6b6b" } : {}) }} onClick={() => { requestRestart(); blurActive(); }}>{restartArmed ? "Tap again" : "Restart"}</button>
           </div>
@@ -1252,12 +1296,62 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             {TIP_JAR_URL !== "" && <a href={TIP_JAR_URL} target="_blank" rel="noopener noreferrer" style={linkBtn}>BUY PERP BOY A PINT 🍺</a>}
           </div>
         )}
-        <div style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div ref={dockRowRef} style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, marginBottom: raisePx, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           {steeringDock}
           {midCol}
           {throwBtn}
         </div>
       </div>
+      {LAYOUT === "D" && (
+        <div
+          data-testid="plumb-strip"
+          onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } plumbRef.current = { id: e.pointerId, y0: e.clientY, x0: e.clientX, mm0: raiseMm, engaged: false }; }}
+          onPointerMove={(e: PointerEvent<HTMLDivElement>): void => {
+            const d = plumbRef.current; if (!d || d.id !== e.pointerId) return; e.preventDefault();
+            const dy = d.y0 - e.clientY; const dx = e.clientX - d.x0;
+            if (!d.engaged) { if (Math.abs(dy) < 8 || Math.abs(dy) < Math.abs(dx)) return; d.engaged = true; d.y0 = e.clientY; d.mm0 = raiseMm; setPlumbOn(true); return; }
+            changeRaise(Math.round((d.mm0 + (d.y0 - e.clientY) * 0.0625) * 2) / 2);
+          }}
+          onPointerUp={(e: PointerEvent<HTMLDivElement>): void => { e.preventDefault(); plumbRef.current = null; setPlumbOn(false); }}
+          onPointerCancel={(): void => { plumbRef.current = null; setPlumbOn(false); }}
+          style={{ position: "fixed", right: 0, top: 72, width: 14, height: stripH, zIndex: 40, touchAction: "none", userSelect: "none", WebkitUserSelect: "none", background: "transparent" }}
+        >
+          <div aria-hidden="true" data-testid="plumb-line" className={hintShow ? "pb-plumb-pulse" : undefined} style={{ position: "absolute", right: 6, top: 0, bottom: 0, width: 2, borderRadius: 1, background: hintShow ? "rgba(255,210,63,0.9)" : "rgba(255,255,255,0.45)", opacity: plumbOn ? 1 : 0, transition: plumbOn ? "opacity 0.1s" : "opacity 0.6s ease 0.5s", pointerEvents: "none" }} />
+          <div data-testid="plumb-hint" aria-hidden="true" style={{ position: "absolute", right: 14, top: "42%", background: "rgba(10,16,32,0.88)", color: "#ffd23f", border: "1px solid #ffd23f", borderRadius: 8, padding: "3px 8px", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap", opacity: hintShow ? 1 : 0, transition: "opacity 0.6s", pointerEvents: "none", boxShadow: "0 0 10px rgba(255,210,63,0.5)" }}>↕ slide to raise controls</div>
+          <div data-testid="plumb-readout" aria-hidden="true" style={{ position: "absolute", right: 14, top: "42%", background: "rgba(10,16,32,0.85)", color: "#ffd23f", border: "1px solid #ffd23f", borderRadius: 8, padding: "3px 8px", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap", opacity: plumbOn ? 1 : 0, transition: plumbOn ? "opacity 0.1s" : "opacity 0.6s ease 0.5s", pointerEvents: "none" }}>Raise {raiseMm.toFixed(1)} mm</div>
+        </div>
+      )}
+      {LAYOUT === "D" && tipsOn && (phase !== "playing") && (
+        <div data-testid="tips-overlay" onClick={() => closeTips()} style={{ position: "fixed", left: 0, right: 0, top: 0, bottom: 0, zIndex: 60, background: "rgba(3,5,10,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12, boxSizing: "border-box" }}>
+          <div data-testid="tips-card" style={{ width: "min(94vw, 360px)", boxSizing: "border-box", background: "rgba(10,16,32,0.97)", border: "2px solid #ffd23f", borderRadius: 14, padding: "12px 14px 14px", fontFamily: theme.font.family, fontSize: 12, boxShadow: "0 8px 28px rgba(0,0,0,0.7)" }}>
+            <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: "0.08em", color: "#ffd23f", marginBottom: 8, textAlign: "center" }}>PERP BOY CONTROLS</div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>⇄ LH</div><div style={{ flex: 1, color: "#e8ecf4" }}>Left-handed mode. Swaps the controls to the other side.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>BARS / 1+4</div><div style={{ flex: 1, color: "#e8ecf4" }}>Steer with the BMX bars, or switch to the 1+4 pad.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Sound</div><div style={{ flex: 1, color: "#e8ecf4" }}>Sound on or off (shows Muted).</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Restart</div><div style={{ flex: 1, color: "#e8ecf4" }}>Tap twice to restart the level.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>▼ BRAKE</div><div style={{ flex: 1, color: "#e8ecf4" }}>Hold to slow down.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>▲ FAST</div><div style={{ flex: 1, color: "#e8ecf4" }}>Hold to speed up.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Throw</div><div style={{ flex: 1, color: "#e8ecf4" }}>Big yellow button: throw the paper.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Slide to raise</div><div style={{ flex: 1, color: "#e8ecf4" }}>Drag up or down on the right edge to raise the controls 0-10 mm. Also in ⚙ Settings.</div></div>
+            <button data-testid="tips-close" onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); closeTips(); }} style={{ ...small, width: "100%", marginTop: 6, minHeight: 42, background: "#3ee07a", color: "#05230f", border: "none", fontSize: 14, letterSpacing: "0.06em" }}>GOT IT</button>
+            <div style={{ textAlign: "center", fontSize: 10, opacity: 0.6, marginTop: 6 }}>Tap anywhere to close. The ? button brings this back.</div>
+          </div>
+        </div>
+      )}
+      {LAYOUT === "D" && showSettings && (
+        <div data-testid="settings-panel" style={{ position: "fixed", left: "50%", top: 74, transform: "translateX(-50%)", width: "min(92vw, 360px)", boxSizing: "border-box", background: "rgba(10,16,32,0.94)", border: "2px solid #ffd23f", borderRadius: 12, padding: "10px 14px 12px", zIndex: 50, color: "#f5f7fa", fontFamily: theme.font.family, boxShadow: "0 6px 20px rgba(0,0,0,0.6)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <div style={{ fontWeight: 800, fontSize: 13, letterSpacing: "0.06em", color: "#ffd23f" }}>SETTINGS</div>
+            <div data-testid="raise-readout" style={{ fontWeight: 800, fontSize: 13 }}>Raise controls: {raiseMm.toFixed(1)} mm</div>
+          </div>
+          <input data-testid="raise-slider" aria-label="Raise controls" type="range" min={0} max={10} step={0.5} value={raiseMm} onChange={(e: { target: { value: string } }): void => changeRaise(Number(e.target.value))} style={{ width: "100%", height: 32, accentColor: "#3ee07a", touchAction: "pan-x" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+            <button style={{ ...small, minHeight: 38 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset (0)</button>
+            <div style={{ fontSize: 10, opacity: 0.7, textAlign: "center", padding: "0 6px" }}>0-10 mm, saved on this phone</div>
+            <button style={{ ...small, minHeight: 38, background: "#3ee07a", color: "#05230f", border: "none" }} onClick={() => { setShowSettings(false); blurActive(); }}>Done</button>
+          </div>
+        </div>
+      )}
       <LegalFooter />
     </div>
   );
