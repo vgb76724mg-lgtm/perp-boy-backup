@@ -1,4 +1,4 @@
-import { drawBikeRig, rigFromGame, resetBikeRig, newRigState } from "./bike_rig";
+import { drawBikeRig, rigFromGame, resetBikeRig, newRigState, throwTwist, throwAngle, throwReach, elbow2, noteWheels } from "./bike_rig";
 import type { RigPose } from "./bike_rig";
 import {
   W, H, AX, AY, DX, DY, AHEAD, LOT, HX0, HX1, HY0, HY1,
@@ -2267,6 +2267,7 @@ export function drawCar(ctx: CanvasRenderingContext2D, cam: number, c: Car): voi
 }
 
 export function drawRider(ctx: CanvasRenderingContext2D, sx: number, sy: number, g: Game, head: HTMLCanvasElement): void {
+  if (PARIS && MK1_RIDER_ON) { drawRiderMk1(ctx, sx, sy, g, head); return; }
   ctx.save();
   ctx.translate(Math.round(sx), Math.round(sy));
   if (g.crashT > 0) ctx.rotate(-1.3 * Math.min(1, (0.9 - g.crashT) * 4));
@@ -2553,7 +2554,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
   }
   front.sort((a: Drawable, b: Drawable) => a.k - b.k);
   front.forEach((d: Drawable) => d.f());
-  if (PARIS && PERP_SAY && PERP_SAY.until > g.time) { const pp = proj(g.px, g.py, pb, cam); frBubble(ctx, PERP_SAY.text, pp[0], pp[1] - (PARIS && castImg("perp") ? CAST_H.perp + 6 : 36), PERP_SAY.col); }
+  if (PARIS && PERP_SAY && PERP_SAY.until > g.time) { const pp = proj(g.px, g.py, pb, cam); frBubble(ctx, PERP_SAY.text, pp[0], pp[1] - (MK1_RIDER_ON ? 58 : PARIS && castImg("perp") ? CAST_H.perp + 6 : 36), PERP_SAY.col); }
   // per-level sky tint: morning blue (L1), crisp late morning (L2), golden sunset (L3), orange-to-violet twilight (L4), purple/indigo dusk (L5)
   const sky = g.stage.sky;
   const dusk = ctx.createLinearGradient(0, 0, 0, H);
@@ -3899,7 +3900,7 @@ function crowdReact(ctx: CanvasRenderingContext2D, cx: number, cy: number, n: nu
   }
 }
 /* -------- scenery: cutout patriot crowd (Monty Python rabble style) on the front-garden strip, growing L1 -> L5 -------- */
-const CROWD_N = [0, 2, 3, 5, 7, 9];
+const CROWD_N = [0, 2, 2, 3, 3, 4]; // flow retune 14 Dec: was [0, 2, 3, 5, 7, 9] (63 identical rabble figures on L10)
 const RAMP_WORDS = ["NON!", "GREVE!", "ZUT!", "BAH!", "ALLEZ!", "OI!", "MERDE!", "PFFT!", "SACRE BLEU!", "AUX BARRICADES!"];
 const WORD_EVERY = [0, 4.6, 3.6, 2.6, 2.0, 1.4];
 function crowdSpots(g: Game): number[] { const out: number[] = []; for (let y = 250; y < g.length - 80; y += 330) out.push(y); return out; }
@@ -4108,7 +4109,8 @@ export function boImg(name?: string): HTMLImageElement | null {
 
 /* ===== OLD BO BY-THEN CARICATURE CAST (Gavin-approved 13 Dec 2026): 8 transparent PNGs drive the Paris street cast, bosses and Perp Boy's BMX.
    Same loading style as Bo's frames (/assets/img/*.png, smoothed, feet on the bottom edge). Heights are world px, matched to Bo (~65 px). Pixel sprites remain only as a pre-load fallback. ===== */
-export const CAST_H: Record<string, number> = { gendarme: 64, protestor: 64, baker: 62, waiter: 64, karen: 58, mackerel: 66, lebiro: 66, perp: 62, mime: 62, blader: 62, jogger: 62, tinfoil: 62, blocsign: 62, blocmega: 62, rabbler: 40, dog: 24 };
+/* FLOW RETUNE 14 Dec: ordinary street cast ~0.78x (was 62-64, as tall as Perp, so the street read as a wall of giants); bosses a little bigger than the street, Perp (Mk 1 rider, ~53 px with head) stays the biggest thing on the road. Hitboxes unchanged. */
+export const CAST_H: Record<string, number> = { gendarme: 50, protestor: 50, baker: 48, waiter: 50, karen: 46, mackerel: 56, lebiro: 56, perp: 62, mime: 48, blader: 48, jogger: 48, tinfoil: 50, blocsign: 50, blocmega: 50, rabbler: 34, dog: 22 };
 const CAST_OF: Record<string, string> = { cop: "gendarme", plasterer: "protestor", pubmate: "waiter", trolley: "baker", man0: "mackerel", man1: "lebiro", man2: "waiter", man3: "karen", goth: "mime", skater: "blader", tracksuit: "jogger", tinfoil: "tinfoil", antifaSign: "blocsign", antifaMega: "blocmega" };
 const CAST_IMG: Map<string, HTMLImageElement> = new Map<string, HTMLImageElement>();
 const CAST_CV: Map<string, HTMLCanvasElement> = new Map<string, HTMLCanvasElement>();
@@ -4170,6 +4172,123 @@ if (typeof window !== "undefined") {
     ctx.save(); ctx.translate(x, y); ctx.translate(0, -h * 0.28); ctx.rotate(PERP_PITCH); ctx.drawImage(im, -wd / 2, -h * 0.72, wd, h); ctx.restore(); return true;
   };
 }
+/* FLOW RETUNE 14 Dec 2026 (Gavin: "Mk 2 Perp looks flat like a sheet of paper ... prefer the other Perp"): L6-L10 ride the SAME Perp as Mk 1 Levels 1-5.
+   Straight port of the Mk 1 drawRider (frog head sprite, layered denim legs with outline, orange bag, red frame, shaded wheels, throw arm), driven by the same
+   bike rig, so he has the same depth, lean, bob, stand / tuck, turn-around and throw frames. Drawing only: hitboxes and physics are untouched. The old
+   caricature-PNG rider stays in the file behind MK1_RIDER_ON for a quick switch (window.__pbMk1Rider(false)). */
+let MK1_RIDER_ON = true;
+function knee2(h: Pt, f: Pt, l1: number, l2: number): Pt {
+  const dx = f[0] - h[0], dy = f[1] - h[1]; const d = Math.min(Math.hypot(dx, dy), l1 + l2 - 0.2); const an = Math.atan2(dy, dx);
+  const c = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))); const k = an - Math.acos(c);
+  return [h[0] + Math.cos(k) * l1, h[1] + Math.sin(k) * l1];
+}
+function drawRiderMk1(ctx: CanvasRenderingContext2D, sx: number, sy: number, g: Game, head: HTMLCanvasElement): void {
+  const R: RigPose | null = rigFromGame(g);
+  if (R) { LAST_POSE = R; LAST_TS = performance.now(); }
+  ctx.save();
+  ctx.translate(Math.round(sx), Math.round(sy));
+  if (g.crashT > 0) ctx.rotate(-1.3 * Math.min(1, (0.9 - g.crashT) * 4));
+  else ctx.rotate(R ? R.roll * 1.2 : g.lean * 0.12);
+  if (R && Math.abs(R.flipS - 1) > 1e-3) ctx.scale(Math.abs(R.flipS) < 0.05 ? (R.flipS < 0 ? -0.05 : 0.05) : R.flipS, 1); // turn-around when the travel direction crosses vertical
+  if (R) { ctx.translate(-10, -3); ctx.rotate(-R.pitch * 1.6); ctx.translate(10, 3); } // nose lifts / dips on speed changes: the old bike sat at one fixed angle
+  const a = R ? R.theta : g.pedal * 0.32;
+  const fc = R && R.facing < 0 ? -1 : 1;
+  const tw = R && R.throwP > 0 ? throwTwist(R.throwP) : 0;
+  const ux = R ? 2 * R.standT + 1.5 * R.tuckT - 2.5 * tw * fc : 0;
+  const uy = R ? -4 * R.standT + 1.2 * R.tuckT + (1 - Math.cos(2 * a)) * 0.8 * (1 - R.standT) : 0;
+  // bike frame lies along the on-screen travel heading: shear about the wheel-centre midpoint C (wheelbase vector (20,-8) -> 21.5 long at the heading)
+  const CX = 0, CY = -11, WB = 21.5;
+  const sa = R ? Math.max(0.15, WB * Math.cos(R.headMk) / 20) : 1, sd = R ? (8 - WB * Math.sin(R.headMk)) / 20 : 0;
+  const inBike = (fn: () => void): void => { ctx.save(); ctx.translate(CX, CY); ctx.transform(sa, sd, 0, 1, 0, 0); ctx.translate(-CX, -CY); fn(); ctx.restore(); };
+  const hip0: Pt = [-4, -22];
+  const hipX = CX + sa * (hip0[0] - CX), hipY = hip0[1] + sd * (hip0[0] - CX);  // where the sheared hip lands
+  const inBody = (fn: () => void): void => { ctx.save(); ctx.translate(hipX - hip0[0], hipY - hip0[1]); fn(); ctx.restore(); };
+  const wheel = (cx: number, cy: number): void => {
+    blob(ctx, cx, cy, 7, "#101010");
+    blob(ctx, cx, cy, 5, "#a8d860");
+    ctx.strokeStyle = "#6a7a50"; ctx.lineWidth = 1; ctx.beginPath();
+    for (let k = 0; k < 3; k++) { const ang = g.pedal * 0.32 + (k * Math.PI) / 3; /* v4: wheels roll with distance, cranks+legs use crank phase a */ ctx.moveTo(cx - Math.cos(ang) * 5, cy - Math.sin(ang) * 5); ctx.lineTo(cx + Math.cos(ang) * 5, cy + Math.sin(ang) * 5); }
+    ctx.stroke();
+    blob(ctx, cx, cy, 1.5, "#606060");
+  };
+  const bb: Pt = [-1, -10];
+  const p1: Pt = [bb[0] + Math.cos(a) * 4, bb[1] + Math.sin(a) * 4];
+  const p2: Pt = [bb[0] - Math.cos(a) * 4, bb[1] - Math.sin(a) * 4];
+  const hip: Pt = [-4 + ux, -22 + uy];
+  inBike(() => {
+    if (R) { const k2 = knee2(hip, p2, 8.5, 8.5); line(ctx, hip, k2, "#060b18", 5); line(ctx, k2, p2, "#060b18", 5); line(ctx, hip, k2, "#1b2c58", 3); line(ctx, k2, p2, "#1b2c58", 3); } /* v6: denim legs with a dark outline so they read against the bike */ else line(ctx, hip, p2, "#2a6a22", 3);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(p2[0]) - 2, Math.round(p2[1]) - 1, 4, 2);
+    wheel(-10, -7);
+    wheel(10, -15);
+    if (R) { const M = ctx.getTransform(); noteWheels(M.transformPoint(new DOMPoint(-10, -7)), M.transformPoint(new DOMPoint(10, -15))); }
+    ctx.lineCap = "round";
+    line(ctx, [-10, -7], bb, "#e02818", 2);
+    line(ctx, bb, [-5, -20], "#e02818", 2);
+    line(ctx, [-5, -20], [6, -21], "#e02818", 2);
+    line(ctx, bb, [6, -21], "#e02818", 2);
+    line(ctx, [6, -21], [10, -15], "#b01810", 2);
+    line(ctx, [-10, -7], [-5, -20], "#b01810", 1);
+    line(ctx, [4, -24], [9, -25], "#111111", 2);
+    ctx.fillStyle = "#111111"; ctx.fillRect(-8, -23, 6, 2);
+    ctx.lineCap = "butt";
+  });
+  const twist = (): void => { ctx.translate(ux, uy); if (R) { ctx.translate(-3, -21); ctx.rotate(0.12 * R.tuckT - 0.3 * tw * fc); ctx.translate(3, 21); } };
+  inBody(() => {
+    ctx.save(); twist();
+    // v3: the bag rides on his BACK (behind the torso, away from the bars) so the rider reads as facing the way the bike travels; rig off keeps the old front-side bag
+    if (R) { ctx.fillStyle = "#f08820"; ctx.fillRect(-15, -34, 9, 11); ctx.fillStyle = "#c86010"; ctx.fillRect(-15, -34, 9, 3); ctx.fillStyle = "#ffffff"; ctx.fillRect(-13, -37, 5, 3); }
+    poly(ctx, [[-9, -21], [2, -21], [5, -34], [-6, -36]], "#2a3ec8");
+    poly(ctx, [[0, -21], [2, -21], [5, -34], [3, -35]], "#1a2690");
+    if (!R) { ctx.fillStyle = "#f08820"; ctx.fillRect(2, -34, 9, 11); ctx.fillStyle = "#c86010"; ctx.fillRect(2, -34, 9, 3); ctx.fillStyle = "#ffffff"; ctx.fillRect(4, -37, 5, 3); }
+    ctx.restore();
+  });
+  inBike(() => {
+    if (R) { const k1 = knee2(hip, p1, 8.5, 8.5); line(ctx, hip, k1, "#060b18", 5); line(ctx, k1, p1, "#060b18", 5); line(ctx, hip, k1, "#2c4a8c", 3); line(ctx, k1, p1, "#2c4a8c", 3); } else line(ctx, hip, p1, "#3a8a2c", 3);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(p1[0]) - 2, Math.round(p1[1]) - 1, 4, 2);
+  });
+  inBody(() => {
+    ctx.save(); twist();
+    if (R && R.throwP > 0) { // v4 anatomical throw from the shoulder: wind back ~50 deg, whip forward ~110 deg, return; drawn under the head
+      const sh: Pt = [3, -32], rest: Pt = [4, 7], d0 = Math.hypot(rest[0], rest[1]);
+      let an = Math.atan2(rest[1], rest[0]) + throwAngle(R.throwP); an = Math.max(-0.1, Math.min(2.2, an));
+      const dd = Math.min(12.5, d0 * (1 + 0.75 * (throwReach(R.throwP) - 1) / 0.3));
+      const hd: Pt = [sh[0] + Math.cos(an) * dd, sh[1] + Math.sin(an) * dd], el = elbow2(sh, hd, 8, 8);
+      // v6: one continuous OUTLINED sleeve from a shoulder cap to the wrist, then a round hand, so the arm can never read as detached
+      line(ctx, sh, el, "#0a1038", 8); line(ctx, el, hd, "#0a1038", 7); blob(ctx, sh[0], sh[1], 5, "#0a1038"); blob(ctx, hd[0], hd[1], 4.4, "#0a1038");
+      line(ctx, sh, el, "#3a56e8", 5.5); line(ctx, el, hd, "#3a56e8", 4.5); blob(ctx, sh[0], sh[1], 4, "#3a56e8"); blob(ctx, hd[0], hd[1], 3.2, "#58a038");
+      if (R.throwP < 0.25) { ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(hd[0]) - 4, Math.round(hd[1]) - 3, 8, 5); ctx.fillStyle = "#909090"; ctx.fillRect(Math.round(hd[0]) - 4, Math.round(hd[1]) - 1, 8, 1); }
+    } else if (!R && g.throwAnim > 0) {
+      line(ctx, [-5, -32], [-15, -40], "#58a038", 3);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(-20, -45, 8, 5);
+      ctx.fillStyle = "#909090"; ctx.fillRect(-20, -43, 8, 1);
+    } else {
+      line(ctx, [3, -32], [7, -25], "#58a038", 3);
+    }
+    ctx.restore();
+  });
+  // v5: the head is NOT rotated by the throw twist (a tilted pixel sprite read as a squashed head); it follows the neck position, keeps its tuck lean and always draws at the full 25x19
+  inBody(() => {
+    ctx.save(); ctx.translate(ux, uy);
+    if (R) {
+      const pv: Pt = [-3, -21], hc: Pt = [0.5, -43.5], c = Math.cos(-0.3 * tw * fc), n = Math.sin(-0.3 * tw * fc), rx = hc[0] - pv[0], ry = hc[1] - pv[1];
+      ctx.translate(Math.round(pv[0] + rx * c - ry * n - hc[0]), Math.round(pv[1] + rx * n + ry * c - hc[1]));
+      ctx.translate(-3, -21); ctx.rotate(0.12 * R.tuckT); ctx.translate(3, 21);
+      const M = ctx.getTransform(); const sx = Math.hypot(M.a, M.b), sy = Math.hypot(M.c, M.d); (window as unknown as Record<string, unknown>).__headDbg = { sx, sy, sk: (M.a * M.c + M.b * M.d) / (sx * sy || 1), rot: Math.atan2(M.b * Math.sign(M.a || 1), Math.abs(M.a)), w: 25 * sx, h: 19 * sy, thr: R.throwP, flip: R.flipS, ts: performance.now() }; // test hook: drawn head box
+    }
+    ctx.drawImage(head, -12, -53, 25, 19);
+    ctx.restore();
+  });
+  ctx.restore();
+  if (g.crashT > 0) {
+    for (let i = 0; i < 5; i++) {
+      const an = g.time * 8 + i * 1.25;
+      ctx.fillStyle = i % 2 === 0 ? "#ffd23f" : "#ffffff";
+      ctx.fillRect(Math.round(sx + Math.cos(an) * 14) - 1, Math.round(sy - 40 + Math.sin(an) * 5) - 1, 3, 3);
+    }
+  }
+}
+
+if (typeof window !== "undefined") { (window as unknown as Record<string, unknown>).__pbMk1Rider = (on: boolean): void => { MK1_RIDER_ON = on; resetBikeRig(); }; }
 export function bikeRigReady(): boolean { return BIKE_RIG_ON && !!castImg("perp_bike") && !!castImg("perp_upper"); }
 function drawCastRider(ctx: CanvasRenderingContext2D, g: Game): boolean {
   if (bikeRigReady()) {

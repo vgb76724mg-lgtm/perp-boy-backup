@@ -126,49 +126,107 @@ export const parisL5: StageConfig = {
   palette: PAL_DAY,
 };
 
-/* ROUND 3 DIFFICULTY RETUNE (Gavin 13 Dec 21:46: "difficulty picks up from Level 5 Mk 1" / "as long as it doesn't become undo-able").
-   Paris is the sequel: on the default NORMAL tier (= Mk 1 handling: 3 lives, 2.6 s invuln, 1.0 assist, 100% speed) Paris L1 starts a small notch EASIER than Mk 1 Level 5 (96% pace, 14 hazards, 5 old men; Gavin: "drop it a tad")
-   (cruise 55.8, 16 hazards, 6 old men, 2 cars, 2 grates, 4 bundles) and L2-L5 ramp gently: ~+2-3% speed per level, +2-3 hazards, 1 extra chaser every other level.
-   Everything is deterministic and filler is placed with maximum spacing so no lane-wall can form (checked by the static gap scan + pilot playtest). */
-interface Tune { pace: number; hz: number; men: number; cars: number; dogs: number[]; }
+/* FLOW RETUNE (Gavin 14 Dec 2026 14:05: "Paris doesn't flow like Mk 1 / too many Macrons / people ratio").
+   Paris L6-L10 now ride the Mk 1 way: it STARTS at Mk 1 Level 5 pace (55.8 cruise) a notch lighter on obstacles and ramps gently (+2% pace per level,
+   +2-3 obstacles per level, never past Mk 1 L5's 41); obstacles come as short beats (pairs / triples in different lanes, then open road) instead of an even
+   stream; objects (cones, bins, drums, roadworks, wheelie bins) are roughly half the street so people do not dominate; no character kind dominates
+   (per-kind cap); Monsieur Mackerel appears once a level (L6/L7/L10 his one spot is also the Le Biro duo); old men are spaced >= 190 apart.
+   Everything is deterministic. Difficulty tiers (CHILL / EASY / NORMAL / HARD / CHAOS) still scale on top of this. */
+interface Tune { pace: number; hz: number; men: number; cars: number; dogs: number[]; cap: number; }
 const TUNE: Record<number, Tune> = {
-  1: { pace: 0.96, hz: 14, men: 5, cars: 2, dogs: [5] },
-  2: { pace: 0.98, hz: 16, men: 5, cars: 2, dogs: [3] },
-  3: { pace: 1.00, hz: 19, men: 6, cars: 2, dogs: [2] },
-  4: { pace: 1.03, hz: 22, men: 6, cars: 3, dogs: [3, 8] },
-  5: { pace: 1.06, hz: 25, men: 7, cars: 3, dogs: [4, 9] },
+  1: { pace: 1.00, hz: 23, men: 4, cars: 2, dogs: [5], cap: 2 },
+  2: { pace: 1.02, hz: 24, men: 4, cars: 2, dogs: [3], cap: 2 },
+  3: { pace: 1.04, hz: 26, men: 5, cars: 2, dogs: [2], cap: 2 },
+  4: { pace: 1.06, hz: 28, men: 5, cars: 3, dogs: [3, 8], cap: 3 },
+  5: { pace: 1.08, hz: 30, men: 6, cars: 3, dogs: [4, 9], cap: 3 },
 };
-const FILL: Array<HzSpawn["kind"]> = ["pubmate", "cop", "bin", "cone", "skater", "tracksuit", "trolley", "pubmate"];
-const FILLX = [46, 72, 98, 58, 84, 22, 66, 92];
+type HK = HzSpawn["kind"];
+const OBJ_KINDS: Set<HK> = new Set<HK>(["cone", "bin", "drum", "works", "wheelie", "hydrant"]);
+/** filler recipe: object, object, person, object, person ... so objects stay about half the street */
+const FILL_OBJ: HK[] = ["cone", "bin", "drum", "works", "cone", "bin", "works", "drum"];
+const FILL_PPL: HK[] = ["skater", "goth", "tracksuit", "pubmate", "cop", "trolley", "skater", "tracksuit"];
+const LANES = [10, 22, 46, 60, 74, 88, 100];
+function dist(a: number, b: number): number { return Math.abs(a - b); }
+/** pick a beat spot: next to an existing obstacle (pair / triple), different lane, open road on both sides of the beat */
+function beatSpot(pts: Array<[number, number]>, lo: number, hi: number, k: number): [number, number] | null {
+  let best: [number, number] | null = null, bs = 1e9;
+  const anchors = pts.filter((p: [number, number]) => p[1] > lo && p[1] < hi);
+  for (let ai = 0; ai < anchors.length; ai++) {
+    const a = anchors[(ai + k) % anchors.length];
+    for (const dy of [44, -44, 56, -56, 68, -68]) {
+      const y = a[1] + dy; if (y < lo || y > hi) continue;
+      for (let li = 0; li < LANES.length; li++) {
+        const x = LANES[(li + k * 3) % LANES.length];
+        if (dist(x, a[0]) < 30) continue;
+        let ok = true, near = 0;
+        for (const b of pts) { const dyy = dist(b[1], y); if (dyy < 30 && dist(b[0], x) < 36) { ok = false; break; } if (dyy < 24) { ok = false; break; } if (dyy < 100) near++; }
+        if (!ok) continue;
+        const score = (near === 1 ? 0 : near === 2 ? 4 : near === 0 ? 7 : 12) + li * 0.01;
+        if (score < bs) { bs = score; best = [x, y]; }
+      }
+    }
+  }
+  return best;
+}
+function retune(st: StageConfig): StageConfig {
+  const L = st.lvl || 1, T = TUNE[L];
+  let hzs: HzSpawn[] = st.hazards.slice();
+  if (hzs.length > T.hz) hzs = thinHz(hzs, T.hz / hzs.length);
+  // per-kind cap on PEOPLE so no single character dominates (set pieces antifaWall / tinfoil keep their one or two)
+  const byKind: Record<string, HzSpawn[]> = {};
+  for (const h of hzs) (byKind[h.kind] = byKind[h.kind] || []).push(h);
+  const drop = new Set<HzSpawn>();
+  for (const k of Object.keys(byKind)) {
+    const list = byKind[k].slice().sort((a: HzSpawn, b: HzSpawn) => a.y - b.y);
+    const cap = OBJ_KINDS.has(k as HK) ? (k === "wheelie" ? 3 : 4) : T.cap;
+    if (list.length > cap) for (let i = 0; i < list.length; i++) { if (Math.floor((i + 1) * cap / list.length) === Math.floor(i * cap / list.length)) drop.add(list[i]); }
+  }
+  hzs = hzs.filter((h: HzSpawn) => !drop.has(h));
+  // old men: spaced >= 190 apart, Mackerel (kind 0) exactly once at the level's Mackerel spot, no kind more than twice
+  const duo = (st.duoY && st.duoY[0]) || 0;
+  const mackY = duo || [1050, 1350, 1100, 1250, 1400][L - 1];
+  const kinds = [3, 2, 1, 2, 3, 1];
+  const men: OldManSpawn[] = [man(mackY, 0)];
+  const want: number[] = [];
+  for (let i = 0; i < T.men - 1; i++) want.push(Math.round(330 + i * (1950 / Math.max(1, T.men - 2))));
+  want.forEach((sy: number, i: number) => {
+    let by = -1, bd = 1e9;
+    for (let y = 300; y <= 2300; y += 10) {
+      if (men.some((m: OldManSpawn) => dist(m.y, y) < 190) || hzs.some((h: HzSpawn) => dist(h.y, y) < 36)) continue;
+      if (dist(y, sy) < bd) { bd = dist(y, sy); by = y; }
+    }
+    if (by < 0) return;
+    men.push(man(by, kinds[(i + L) % kinds.length], i === want.length - 1 && L === 5 ? { crazy: true } : i === 1 && L >= 2 ? { grump: true } : {}));
+  });
+  men.sort((a: OldManSpawn, b: OldManSpawn) => a.y - b.y);
+  // fill with beats up to the level's obstacle count
+  const pts = (): Array<[number, number]> => [...hzs.map((h: HzSpawn): [number, number] => [h.x, h.y]), ...men.map((m: OldManSpawn): [number, number] => [14, m.y]), ...st.cars.map((c: CarSpawn): [number, number] => [c.oncoming ? 60 : 104, c.y])];
+  let k = L * 2, nObj = hzs.filter((h: HzSpawn) => OBJ_KINDS.has(h.kind)).length, guard = 0;
+  while (hzs.length < T.hz && guard++ < 60) {
+    const wantObj = nObj * 2 < hzs.length + 1;
+    let kind: HK;
+    if (wantObj) kind = FILL_OBJ[k % FILL_OBJ.length]; else {
+      kind = FILL_PPL[k % FILL_PPL.length];
+      for (let q = 0; q < FILL_PPL.length && hzs.filter((h: HzSpawn) => h.kind === kind).length >= T.cap; q++) kind = FILL_PPL[(k + q + 1) % FILL_PPL.length];
+    }
+    const spot = beatSpot(pts(), 300, 2380, k);
+    k++;
+    if (!spot) break;
+    let x = spot[0]; if (OBJ_KINDS.has(kind) && kind !== "cone" && kind !== "works") x = x < 30 ? 8 : x; // bins / drums keep to the kerbs
+    if (kind === "bin" || kind === "drum") x = x > 55 ? 4 : x;
+    hzs.push(hz(kind, x, spot[1]));
+    if (OBJ_KINDS.has(kind)) nObj++;
+  }
+  hzs.sort((a: HzSpawn, b: HzSpawn) => a.y - b.y);
+  let cars = st.cars.slice();
+  const ck: Array<CarSpawn["kind"]> = ["sedan", "beetle", "roadster"];
+  while (cars.length < T.cars) { const y = spread([...cars.map((c: CarSpawn) => c.y), ...men.map((m: OldManSpawn) => m.y)], 400, 2300, 100); if (y === null) break; cars.push(car(y, ck[cars.length % 3], cars.length % 2 === 0)); }
+  if (cars.length > T.cars) cars = cars.slice(0, T.cars);
+  return { ...st, ...pace(T.pace), dogSpeed: Math.round(80 * T.pace), hazards: hzs, oldMen: men, cars, dogLots: T.dogs };
+}
 function spread(taken: number[], lo: number, hi: number, minGap: number): number | null {
   let best = -1, bd = -1;
   for (let y = lo; y <= hi; y += 10) { let d = 1e9; for (const t of taken) d = Math.min(d, Math.abs(t - y)); if (d > bd) { bd = d; best = y; } }
   return bd >= minGap ? best : null;
-}
-function retune(st: StageConfig): StageConfig {
-  const T = TUNE[st.lvl || 1];
-  let hzs = st.hazards.slice();
-  if (hzs.length > T.hz) hzs = thinHz(hzs, T.hz / hzs.length);
-  let fi = (st.lvl || 1) * 3;
-  while (hzs.length < T.hz) {
-    const y = spread([...hzs.map((h: HzSpawn) => h.y), ...st.oldMen.map((m: OldManSpawn) => m.y), 150], 300, 2380, 40);
-    if (y === null) break;
-    hzs.push(hz(FILL[fi % FILL.length], FILLX[fi % FILLX.length], y)); fi++;
-  }
-  hzs.sort((a: HzSpawn, b: HzSpawn) => a.y - b.y);
-  let men = st.oldMen.slice();
-  if (men.length > T.men) men = thin(men, T.men / men.length, T.men);
-  let mk = 0;
-  while (men.length < T.men) {
-    const y = spread([...men.map((m: OldManSpawn) => m.y), ...hzs.map((h: HzSpawn) => h.y), 150], 260, 2300, 60);
-    if (y === null) break;
-    men.push(man(y, (mk++ + (st.lvl || 1)) % 4));
-  }
-  men.sort((a: OldManSpawn, b: OldManSpawn) => a.y - b.y);
-  let cars = st.cars.slice();
-  const kinds: Array<CarSpawn["kind"]> = ["sedan", "beetle", "roadster"];
-  while (cars.length < T.cars) { const y = spread(cars.map((c: CarSpawn) => c.y), 400, 2300, 100); if (y === null) break; cars.push(car(y, kinds[cars.length % 3], cars.length % 2 === 0)); }
-  if (cars.length > T.cars) cars = cars.slice(0, T.cars);
-  return { ...st, ...pace(T.pace), dogSpeed: Math.round(80 * T.pace), hazards: hzs, oldMen: men, cars, dogLots: T.dogs };
 }
 export const PARIS_LEVELS: StageConfig[] = [parisL1, parisL2, parisL3, parisL4, parisL5].map(retune);
