@@ -727,6 +727,12 @@ async function serveIndex(req, res, file, canonicalPath = "/") {
 }
 
 async function serveStatic(req, res, url) {
+  // Bare domain root (no private-invite ?pass=) goes to the public game instead of the "PRIVATE PREVIEW / invite-only" gate.
+  if (url.pathname === "/" && !url.searchParams.has("pass") && url.searchParams.get("drop") !== "x" && (req.method === "GET" || req.method === "HEAD")) {
+    res.writeHead(302, { location: "/play" + (url.search || ""), "cache-control": "no-store" });
+    res.end();
+    return;
+  }
   if (url.pathname === "/play" || url.pathname === "/play/" || (url.pathname === "/" && url.searchParams.get("drop") === "x")) {
     await serveIndex(req, res, path.join(dist, "index.html"), "/play");
     return;
