@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql } from "./db.mjs";
 import { record, addPlaySeconds, readStats, pruneOld } from "./analytics.mjs";
+import { handleShare } from "./share.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -587,6 +588,10 @@ const types = {
   ".json": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".mp4": "video/mp4",
+  ".ttf": "font/ttf",
   ".mp3": "audio/mpeg",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
@@ -689,6 +694,7 @@ const server = createServer(async (req, res) => {
   if ((req.url || "").split("?")[0] === "/robots.txt") { res.writeHead(200, { "content-type": "text/plain" }); res.end("User-agent: *\nDisallow: /\n"); return; }
   try {
     const url = new URL(req.url || "/", "http://127.0.0.1");
+    if (await handleShare(req, res, url, { dist, origin: publicOrigin(req), readBody })) return;
     if (url.pathname.startsWith("/api/")) {
       await handleApi(req, res, url);
       return;

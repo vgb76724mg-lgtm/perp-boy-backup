@@ -15,6 +15,7 @@ const UNLOCK_KEY = "perpboy_paris_unlocked";
 function loadUnlocked(): number { try { const n = Math.floor(Number(window.localStorage.getItem(UNLOCK_KEY))); return Number.isFinite(n) && n >= 1 ? Math.min(5, n) : 1; } catch { return 1; } }
 function saveUnlocked(n: number): void { try { window.localStorage.setItem(UNLOCK_KEY, String(Math.min(5, Math.max(1, Math.floor(n))))); } catch { /* storage unavailable */ } }
 import LegalFooter from "./LegalFooter";
+import DailyPerpEnd from "../../shareC/DailyPerpEnd";
 import { DIFFS, DIFF_ORDER, MUSIC_TRACKS, loadSettings, saveSettings, setDiffTune, trackFor, levelKey, levelTitle } from "../game/settings";
 import type { Difficulty, GameSettings } from "../game/settings";
 import {
@@ -1621,6 +1622,10 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             <button data-testid="paris-go" onClick={(): void => { setIntroOn(false); blurActive(); startGame(startIdx ?? 0, true); }} style={{ ...noSelect, marginTop: 14, width: "100%", minHeight: 48, borderRadius: 12, border: "none", background: "linear-gradient(180deg, #22c55e, #16a34a)", color: "#031a0a", fontFamily: theme.font.family, fontWeight: 800, fontSize: 17, letterSpacing: "0.06em", cursor: "pointer" }}>ALLEZ! RIDE ▶</button>
           </div>
         </div>
+      )}
+      {(phase === "over" || (phase === "clear" && victory)) && (
+        <DailyPerpEnd score={Math.floor(gameRef.current.score)} level={(gameRef.current.stage.lvl ?? 1) + 5} papers={gameRef.current.deliveries} total={gameRef.current.subs}
+          clear={phase === "clear"} place="Paris" followHandle={follow?.handle} onPlayAgain={() => { advance(); blurActive(); }} onScoreboard={() => blurActive()} />
       )}
       <LegalFooter />
     </div>

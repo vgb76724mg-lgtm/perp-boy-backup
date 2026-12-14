@@ -8,6 +8,7 @@ import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX } from "../audio/catalog";
 import LegalFooter from "./LegalFooter";
+import DailyPerpEnd from "../shareC/DailyPerpEnd";
 import {
   BGM_FULL_LEVEL,
   BGM_GAIN,
@@ -1418,6 +1419,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             <button data-testid="promo-continue" onClick={() => { setPromoOn(false); blurActive(); if (promoFromClearRef.current) { promoFromClearRef.current = false; if (phaseRef.current === "clear") startGame(stageIdxRef.current + 1, true); } }} style={{ ...noSelect, marginTop: 8, width: "100%", minHeight: 42, borderRadius: 12, border: "2px solid #ffd23f", background: "rgba(10,16,32,0.92)", color: "#ffd23f", fontFamily: theme.font.family, fontWeight: 800, fontSize: 14, letterSpacing: "0.06em", cursor: "pointer" }}>CONTINUE ▶</button>
           </div>
         </div>
+      )}
+      {(phase === "over" || (phase === "clear" && stageIdx >= STAGES.length - 1 && !onWorldComplete)) && (
+        <DailyPerpEnd score={Math.floor(gameRef.current.score)} level={gameRef.current.stage.id} papers={gameRef.current.deliveries} total={gameRef.current.subs}
+          clear={phase === "clear"} place={STAGES[stageIdx].name.toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())}
+          followHandle={follow?.handle} onPlayAgain={() => { advance(); blurActive(); }} onScoreboard={() => blurActive()} />
       )}
       <LegalFooter />
     </div>
