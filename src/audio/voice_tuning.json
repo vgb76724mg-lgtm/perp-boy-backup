@@ -1,0 +1,26 @@
+{
+  "_about": "Perp Boy voice pacing + mix tuning. Edit with /workspace/perp_boy_integrate_v6/tune.sh (validates + clamps), then rebuild. See TUNING.md.",
+  "gaps": {
+    "L1": 0,
+    "L2": 0,
+    "L3": 0,
+    "L4": 8,
+    "L5": 11,
+    "L6": 8,
+    "L7": 8,
+    "L8": 8,
+    "L9": 8,
+    "L10": 8
+  },
+  "overlapChance": 0.125,
+  "overlapMinLinesBetween": 7,
+  "voiceGainDb": 0,
+  "musicDuckDb": -9,
+  "sfxDipDb": -6,
+  "chatter": {
+    "quiet": 1.6,
+    "normal": 1,
+    "busy": 0.65
+  },
+  "_stinger": "The 12/21 stinger is its own deck: it fires on schedule even while a voice plays, and voices may start while it plays. While any voice plays, the stinger is ducked by musicDuckDb (same as the music). Neither ever cuts the other; both play in full. The stinger does not count toward the max-2-voices rule."
+}

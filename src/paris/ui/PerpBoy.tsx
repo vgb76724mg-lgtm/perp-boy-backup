@@ -7,6 +7,9 @@ import { loadStats, recordFinish, recordPlay } from "../stats";
 import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
 import { VoiceDirector, parisTrig as dirTrig } from "../../audio/director";
+import { voiceGainMul, musicDuckGain, sfxDipGain } from "../../audio/voiceTune";
+import VoiceChatterSetting from "../../audio/VoiceChatterSetting";
+import OwnerVoiceTuning from "../../audio/OwnerVoiceTuning";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX, SMELL_FISH_INDEX, MACKEREL_SHOUT_INDEXES, SMELL_FISH_DELAY_MS, SMELL_FISH_COOLDOWN_MS, PARIS_VO_SPACING_MS } from "../audio/catalog";
 /** Public build: the title is a clean arcade start (L1 -> L5 -> Bonus -> Victory). ?dev=1 brings back the quick-test level buttons + Bonus test. */
 const DEV = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dev") === "1";
@@ -232,6 +235,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const voiceLastHairyRef = useRef<number>(0);
   const voicePlanVolRef = useRef<number[]>([]);
   const voiceGainRef = useRef<GainNode | null>(null);
+  const stingerGainRef = useRef<GainNode | null>(null);
   const voiceSrcRef = useRef<Map<HTMLAudioElement, MediaElementAudioSourceNode>>(new Map());
   const voicePendingRef = useRef<{ idx: number; t: number; vol: number }[]>([]);
   const directorRef = useRef<VoiceDirector>(null as unknown as VoiceDirector);
@@ -437,6 +441,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           vg.gain.setValueAtTime(MIX_VOICE, ac.currentTime);
           vg.connect(lim);
           voiceGainRef.current = vg;
+          // 12/21 stinger deck (its own "turntable"): separate gain so a voice can duck the stinger without touching the voices
+          const stingerDeck = ac.createGain();
+          stingerDeck.gain.setValueAtTime(STINGER_GAIN, ac.currentTime);
+          stingerDeck.connect(lim);
+          stingerGainRef.current = stingerDeck;
           const hp = ac.createBiquadFilter();
           hp.type = "highpass";
           hp.frequency.setValueAtTime(VOICE_HP_HZ, ac.currentTime);
@@ -553,7 +562,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     try {
       const now = ac.currentTime;
       // music ducks to v; arcade SFX dip to MIX_SFX_DIP whenever the music is ducked, and recover together
-      const targets: { n: GainNode | null; v: number }[] = [{ n: duckRef.current, v }, { n: sfxDipRef.current, v: v < 1 ? MIX_SFX_DIP : 1 }];
+      const targets: { n: GainNode | null; v: number }[] = [{ n: duckRef.current, v }, { n: sfxDipRef.current, v: v < 1 ? sfxDipGain() : 1 }];
       for (const x of targets) {
         if (!x.n) continue;
         x.n.gain.cancelScheduledValues(now);
@@ -564,6 +573,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   }, []);
   // hard = true: the player left the screen / muted (the only times a line may be silenced). hard = false (level end, restart, next level): the queue is cleared,
   // the 12/21 stinger stops, but a line that is already playing is NEVER cut: it plays to its natural end.
+  // stinger deck follows the voices: ducked ~-9 dB (musicDuckDb) while any voice plays, back to full when the voices end. Never paused or cut by a voice.
+  const duckStinger = useCallback((under: boolean): void => {
+    const ac = audioRef.current; const stingerDeck = stingerGainRef.current;
+    if (!ac || !stingerDeck || !stingerActiveRef.current) return;
+    try { const now = ac.currentTime; stingerDeck.gain.cancelScheduledValues(now); stingerDeck.gain.setValueAtTime(stingerDeck.gain.value, now); stingerDeck.gain.linearRampToValueAtTime(STINGER_GAIN * (under ? musicDuckGain() : 1), now + (under ? DUCK_IN_S : DUCK_OUT_S)); } catch { /* audio unavailable */ }
+  }, []);
   const stopVoice = useCallback((hard: boolean = true): void => {
     if (!hard) {
       voicePendingRef.current = [];
@@ -600,7 +615,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const playVoice = useCallback((idx: number, rate: number = 1, vol: number = 1, lane2: boolean = false): boolean => {
     const A = lane2 ? voice2ActiveRef : voiceActiveRef, C = lane2 ? voice2CurRef : voiceCurRef, T = lane2 ? voice2TokenRef : voiceTokenRef;
     const root = voiceRootRef.current;
-    if (!root || !(soundRef.current && sfxRef.current) || (lane2 ? (voice2ActiveRef.current || !voiceActiveRef.current || stingerActiveRef.current) : (voiceActiveRef.current || voice2ActiveRef.current))) return false;
+    if (!root || !(soundRef.current && sfxRef.current) || (lane2 ? (voice2ActiveRef.current || !voiceActiveRef.current) : (voiceActiveRef.current || voice2ActiveRef.current))) return false;
     const els = root.querySelectorAll("audio");
     const el = els.length > idx ? (els[idx] as HTMLAudioElement) : null;
     if (!el) return false;
@@ -612,7 +627,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       A.current = false;
       voiceEndRef.current = performance.now();
       if (lane2) directorRef.current.overlapEnded(performance.now()); else directorRef.current.ended(performance.now());
-      if (!voiceActiveRef.current && !voice2ActiveRef.current) duckTo(1, DUCK_OUT_S);
+      if (!voiceActiveRef.current && !voice2ActiveRef.current) { duckTo(1, DUCK_OUT_S); duckStinger(false); }
       if (PARIS && gameRef.current) voiceEnded(gameRef.current, idx);
       // Mackerel gag: ~1.0 s after Monsieur Mackerel shouts his name, "Er... smell fish?" (once per shout, cooldown so it never spams)
       if (MACKEREL_SHOUT_INDEXES.includes(idx) && phaseRef.current === "playing" && performance.now() - smellFishLastRef.current > SMELL_FISH_COOLDOWN_MS) smellFishDueRef.current = performance.now() + SMELL_FISH_DELAY_MS;
@@ -631,7 +646,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       const srcNode = voiceSrcRef.current.get(el);
       const hp = lane2 ? voice2HpRef.current : voiceHpRef.current;
       if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* keep default output */ } }
-      if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * (VOICE_TRIM[idx] || 1) * vol, ac.currentTime);
+      if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * voiceGainMul() * (VOICE_TRIM[idx] || 1) * vol, ac.currentTime);
       voiceLastClipRef.current = idx;
       if (!voiceUnlockedRef.current.includes(el)) voiceUnlockedRef.current.push(el);
       if (PARIS && gameRef.current) voiceStarted(gameRef.current, idx);
@@ -643,7 +658,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       el.onended = finish;
       noteVoicePlayed(idx, vol);
       voiceStartRef.current = performance.now();
-      duckTo(MIX_DUCK, DUCK_IN_S);
+      duckTo(musicDuckGain(), DUCK_IN_S);
+      duckStinger(true); // a voice starting while the 12/21 stinger plays ducks the stinger under it
       const pr = el.play();
       if (pr && typeof pr.catch === "function") pr.catch(finish);
       // watchdog: only ever frees the lane of a clip that has STALLED (not advancing); a clip that is playing is never paused or cut
@@ -1071,11 +1087,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               const ov = D.pickOverlap(tn);
               if (ov && playVoice(ov.clip, ov.ch === "oldbo" ? VOICE_RATE : 1, ov.vol, true)) D.overlapStarted(ov, tn);
             }
-            const nx = D.next(tn, g.py, voiceActiveRef.current || voice2ActiveRef.current || stingerActiveRef.current);
+            const nx = D.next(tn, g.py, voiceActiveRef.current || voice2ActiveRef.current);
             if (nx) { if (playVoice(nx.clip, nx.ch === "oldbo" ? VOICE_RATE : 1, nx.vol)) { D.started_(nx, tn, g.py); const ce = voiceCurRef.current; D.planOverlap(nx, tn, ce && isFinite(ce.duration) && ce.duration > 0 ? ce.duration / (nx.ch === "oldbo" ? VOICE_RATE : 1) : 0); } else if (PARIS) { voiceStarted(g, nx.clip); voiceEnded(g, nx.clip); } }
           }
         }
-        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length && !voiceActiveRef.current && directorRef.current.quiet(performance.now())) {
+        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length) { // own deck: fires on schedule even while a voice plays
           const sroot = stingerRootRef.current;
           const sel = sroot ? (sroot.querySelector("audio") as HTMLAudioElement | null) : null;
           if (sel && (soundRef.current && sfxRef.current)) {
@@ -1083,27 +1099,22 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             stingerElRef.current = sel;
             try {
               const ac = audioRef.current;
-              const vg = voiceGainRef.current;
-              if (ac && vg && !voiceSrcRef.current.has(sel)) {
+              const stingerDeck = stingerGainRef.current;
+              if (ac && stingerDeck && !voiceSrcRef.current.has(sel)) {
                 try { voiceSrcRef.current.set(sel, ac.createMediaElementSource(sel)); } catch { /* already routed */ }
               }
               const srcNode = voiceSrcRef.current.get(sel);
-              const hp = voiceHpRef.current;
-              if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* default output */ } }
-              if (ac && vg) vg.gain.setValueAtTime(STINGER_GAIN, ac.currentTime);
+              if (srcNode && stingerDeck) { try { srcNode.disconnect(); srcNode.connect(stingerDeck); } catch { /* default output */ } }
+              const voiceNow = voiceActiveRef.current || voice2ActiveRef.current;
+              if (ac && stingerDeck) stingerDeck.gain.setValueAtTime(STINGER_GAIN * (voiceNow ? musicDuckGain() : 1), ac.currentTime);
               sel.muted = false;
               sel.currentTime = 0;
-              stingerActiveRef.current = true;
-              voiceActiveRef.current = true;
-              directorRef.current.external(performance.now(), true);
-              duckTo(MIX_DUCK, DUCK_IN_S);
+              stingerActiveRef.current = true; // own deck: the stinger is NOT a voice and never blocks one
+              duckTo(musicDuckGain(), DUCK_IN_S);
               const done = (): void => {
                 if (!stingerActiveRef.current) return;
                 stingerActiveRef.current = false;
-                voiceActiveRef.current = false;
-                voiceEndRef.current = performance.now();
-                directorRef.current.external(performance.now(), false);
-                duckTo(1, DUCK_OUT_S);
+                if (!voiceActiveRef.current && !voice2ActiveRef.current) duckTo(1, DUCK_OUT_S);
               };
               sel.onended = done;
               const pr = sel.play();
@@ -1586,6 +1597,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               <div data-testid="set-lvl-name" style={{ fontSize: 11, fontWeight: 800, color: "#ffd23f", marginTop: 5, letterSpacing: "0.05em" }}>{levelTitle(st)} · {st.era}</div>
               <div style={{ fontSize: 10, color: "#8d93a3" }}>{unlocked < STAGES.length && !DEV ? "Clear a level to unlock the next one. " : ""}{phase === "start" ? "Selected for your next START." : "Tap a level to restart straight into it."}</div>
 
+              <div style={sec}>VOICE CHATTER</div>
+              <VoiceChatterSetting accent="#c78cff" />
+              <OwnerVoiceTuning level={stageIdx + 6} accent="#c78cff" />
               <div style={sec}>DIFFICULTY · 1 EASIEST → 5 HARDEST</div>
               <div style={{ display: "flex", gap: 5 }}>
                 {DIFF_ORDER.map((d: Difficulty) => {

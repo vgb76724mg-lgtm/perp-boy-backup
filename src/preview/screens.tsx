@@ -210,7 +210,7 @@ export function PreviewApp() {
         setFollow({ handle: session.xHandle ?? "", pinnedPostUrl: session.xPinnedPostUrl ?? "", publicDrop: session.publicDrop === true });
         setNextResetAt(session.nextResetAt);
         setEverUnlocked(session.everUnlocked === true);
-      } else setReason("locked");
+      } else if (session.role !== "owner") setReason("locked"); // owner (PIN login) keeps reason "owner" so the owner can play and use the hidden tuning sliders
       setReady(true);
     })();
     return () => { stop = true; };

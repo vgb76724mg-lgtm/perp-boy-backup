@@ -1,3 +1,4 @@
+import { chatterMul, levelGap, overlapChance, overlapMinLinesBetween } from "./voiceTune";
 /* =====================================================================
    VOICE DIRECTOR (shared by Mk 1 L1-5 and Paris L6-10). "Fishing bait" voice lines:
    - every engine voice queue (old guys, Karens, Tinfoil, French cast, Bo, Gav...) only REQUESTS a line here;
@@ -32,6 +33,14 @@ export const DIRECTOR = {
 export const BAIT_BUDGET: Record<World, number[]> = {
   mk1: [6, 7, 9, 10, 11],      // L1..L5
   paris: [10, 11, 12, 12, 13], // L6..L10
+};
+/* ---------- breathing room per level (14 Dec 2026, Gavin: "Space out the voice lines on Mk 1 Level 5") ----------
+   Min start-to-start gap (seconds) between two lines on that level, for every priority. 0 = the DIRECTOR gaps above.
+   Waiting lines are kept alive until the gap opens (see expire), so a longer gap never loses a character's first line.
+   Reference: live Mk 1 plays one line per ~8-9 s on every level. Mk 1 L5 target ~10-14 s. */
+export const LEVEL_GAP_S: Record<World, number[]> = {
+  mk1: [0, 0, 0, 8, 11],        // L1..L5
+  paris: [8, 8, 8, 8, 8],       // L6..L10
 };
 export const BAIT_SPREAD = 0.45; // a big line needs >= 45% of (length / budget) of road since the last big line (boss lines exempt)
 
@@ -103,6 +112,8 @@ export interface VLog { ov?: boolean; t: number; w: World; lvl: number; ch: stri
 interface Ent { kind: string; x: number; y: number }
 interface GLike { px: number; py: number; lives: number; deliveries: number; length: number; hz: Ent[]; oldMen: Array<{ kind: number; x: number; y: number }>; stage: { id: number; lvl?: number } }
 
+function w2i(w: World, lvl: number): number { const i = w === "mk1" ? lvl - 1 : lvl - 6; return Math.max(0, Math.min(4, i)); }
+
 export class VoiceDirector {
   w: World; cast: Record<string, CharDef>; pools: Record<string, number[]>; byClip = new Map<number, string>(); files: string[];
   pending: VReq[] = [];
@@ -123,6 +134,11 @@ export class VoiceDirector {
     this.lvl = lvl; this.len = Math.max(400, len); this.bigUsed = 0; this.lastBigPy = -1e9; this.heard.clear();
     this.pending = []; this.ovPlan = null; this.prevLives = -1; this.prevDel = -1; this.started = false; this.passed = new WeakSet<object>();
   }
+  /** owner per-level gap x player chatter multiplier, read live so a Settings change applies straight away */
+  get lvlGap(): number { const gi = w2i(this.w, this.lvl); return levelGap(this.w === "mk1" ? gi + 1 : gi + 6) * chatterMul(); }
+  get baseGapMul(): number { return chatterMul(); }
+  /** lines wait up to this long while the level gap holds them back */
+  holdS(): number { const g = Math.max(this.lvlGap, DIRECTOR.GAP_S * this.baseGapMul); return g > DIRECTOR.GAP_S ? g + 4 : 0; }
   budget(): number { const b = BAIT_BUDGET[this.w]; const i = this.w === "mk1" ? this.lvl - 1 : this.lvl - 6; return b[Math.max(0, Math.min(b.length - 1, i))] || 10; }
   /** an engine queue (or a director trigger) asks for a line. clip = the engine's choice; ch = character when no clip is given */
   request(o: { clip?: number; ch?: string; vol?: number; trig: Trigger; now: number; forced?: boolean }): void {
@@ -155,17 +171,17 @@ export class VoiceDirector {
   }
   expire(now: number): void {
     // a character's FIRST line of the level waits a little longer (UNHEARD_STALE_S) so everyone gets heard; repeats use the normal stale times
-    this.pending = this.pending.filter((p: VReq) => now - p.t <= (p.chain ? DIRECTOR.CHAIN_STALE_S : !this.heard.has(p.ch) ? Math.max(DIRECTOR.UNHEARD_STALE_S[p.prio], DIRECTOR.STALE_S[p.prio]) : DIRECTOR.STALE_S[p.prio]) * 1000);
+    this.pending = this.pending.filter((p: VReq) => now - p.t <= Math.max(this.holdS(), p.chain ? DIRECTOR.CHAIN_STALE_S : !this.heard.has(p.ch) ? Math.max(DIRECTOR.UNHEARD_STALE_S[p.prio], DIRECTOR.STALE_S[p.prio]) : DIRECTOR.STALE_S[p.prio]) * 1000);
   }
   /** (retired) a boss line used to pause a crowd line that was playing. Voices are never cut now: the boss waits its turn (or takes the comic overlap path). */
   wantsPreempt(_now: number): boolean { return false; }
   /** a primary line really started on lane 1: arm (or not) a rare comic overlap for it. durS = its natural length incl. playback rate */
   planOverlap(r: VReq, now: number, durS: number): void {
     this.sinceOv += 1; this.ovPlan = null;
-    if (!OVERLAP.ENABLED || this.ovActive || durS < OVERLAP.MIN_LINE_S || this.sinceOv < OVERLAP.MIN_LINES_BETWEEN) return;
+    if (!OVERLAP.ENABLED || this.ovActive || durS < OVERLAP.MIN_LINE_S || this.sinceOv < overlapMinLinesBetween()) return;
     if (!OVERLAP.PAIRS[this.w].some((pr: [string, string]) => pr[0] === r.ch)) return;
     const w = window as unknown as { __pbOverlapChance?: number };
-    if (Math.random() >= (w.__pbOverlapChance ?? OVERLAP.CHANCE)) return;
+    void w; if (Math.random() >= overlapChance()) return;
     const f = OVERLAP.START_FRAC[0] + Math.random() * (OVERLAP.START_FRAC[1] - OVERLAP.START_FRAC[0]);
     this.ovPlan = { at: now + f * durS * 1000, endAt: now + durS * 1000, ch: r.ch, clip: r.clip };
   }
@@ -203,7 +219,7 @@ export class VoiceDirector {
       if (p.chain) return sinceEnd >= DIRECTOR.CHAIN_BREATH_S;
       if (unheardWaiting && this.heard.has(p.ch) && now - p.t < 5000) return false; // someone new is waiting: repeat speakers hold back
       if (sinceEnd < DIRECTOR.BREATH_S) return false;
-      if (sinceStart < (p.prio === 2 ? DIRECTOR.GAP_BOSS_S : DIRECTOR.GAP_S)) return false;
+      if (sinceStart < Math.max(this.lvlGap, (p.prio === 2 ? DIRECTOR.GAP_BOSS_S : DIRECTOR.GAP_S) * this.baseGapMul)) return false;
       const d = this.cast[p.ch];
       if (now - (this.lastAt.get(p.ch) ?? -1e9) < d.cd * 1000) return false;
       if (p.prio === 1 && (this.bigUsed >= this.budget() + 2 || py - this.lastBigPy < spread)) return false;
