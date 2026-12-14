@@ -11,6 +11,7 @@ import type {
 } from "./types";
 import type { Pup } from "../npcs/pavementPup";
 import { spawnPups, updatePups, drawPup, paperHitsPup } from "../npcs/pavementPup";
+import { swapSprite } from "../spriteSwap"; // PREVIEW sprite swap registry (drop-in replacements)
 import { KAREN_ROTATE, paperHitsKaren } from "../npcs/karen";
 import { rollBritish } from "../npcs/parade";
 import { drawWheelie, drawCone, drawWorks } from "../npcs/parade";
@@ -766,7 +767,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "karen": {
       const shim = h.wobble > 0 ? Math.round(Math.sin(t * 32) * 2) : 0;
-      drawSpriteAt(ctx, spr.karen, bx + shim, by, h.dir < 0);
+      if (!swapSprite(ctx, bx + shim, by, h, t, cam)) drawSpriteAt(ctx, spr.karen, bx + shim, by, h.dir < 0); // PREVIEW registry swap
       if (h.pride) drawPrideFlag(ctx, bx + shim, by, h.dir < 0, t, h.alt || h.wobble > 0);
       bubble(ctx, (h.alt || h.wobble > 0) ? "FASCIST!" : "MANAGER!", bx + shim, by - 32, "#e8202a");
       break;
@@ -776,7 +777,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       drawSpriteAt(ctx, spr.trolley, bx, by + rot, false);
       break;
     }
-    case "skater": drawSpriteAt(ctx, spr.skater, bx, by, h.dir < 0); break;
+    case "skater": if (!swapSprite(ctx, bx, by, h, t, cam)) drawSpriteAt(ctx, spr.skater, bx, by, h.dir < 0); break; // PREVIEW registry swap
     case "plasterer": {
       drawSpriteAt(ctx, spr.plasterer, bx, by, h.dir < 0);
       // bucket of mud + trowel
@@ -820,7 +821,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "goth": drawSpriteAt(ctx, spr.goth, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
     case "tinfoil": {
-      drawSpriteAt(ctx, spr.tinfoil, bx, by, h.dir < 0);
+      if (!swapSprite(ctx, bx, by, h, t, cam)) drawSpriteAt(ctx, spr.tinfoil, bx, by, h.dir < 0); // PREVIEW registry swap
       ctx.fillStyle = "#7a4a22"; ctx.fillRect(bx + 9, by - 40, 2, 26);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx - 4, by - 50, 30, 13); ctx.fillStyle = "#ffffff"; ctx.fillRect(bx - 3, by - 49, 28, 11);
       ctx.fillStyle = "#c01818"; ctx.font = "bold 7px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("WAKE UP!", bx + 11, by - 43);
@@ -831,6 +832,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       break;
     }
     case "dopeyPink": case "dopeyGreen": {
+      if (swapSprite(ctx, bx, by, h, t, cam)) break; // PREVIEW registry swap (gimps)
       const sway = Math.round(Math.sin(h.t * 2.2 + (h.kind === "dopeyPink" ? 0 : 1.4)) * 1.5);
       drawSpriteAt(ctx, h.kind === "dopeyPink" ? spr.dopeyPink : spr.dopeyGreen, bx + sway, by, false);
       ellipse(ctx, bx + sway, by - 9, 6, 3, "rgba(95,240,255,0.30)");

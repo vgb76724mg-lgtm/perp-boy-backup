@@ -4,6 +4,7 @@ import { effective, exportMarkersJson, getOvr, hasOvr, levelMarkers, markerOverl
 import { getOwnerFiller, onFillerChange, resetOwnerFiller, setOwnerFiller } from "./filler";
 import { onSafeModeChange, safeModeOn, setSafeMode, promoOn, setPromoOn } from "../safeMode";
 import type { PromoKey } from "../safeMode";
+import { gimpDanceFreq, setGimpDanceFreq } from "../npcs/gimpTester"; // PREVIEW gimp dance dial
 import { BAKED_TUNING, TUNING, exportTuningJson, hasOwnerOverride, onTuningChange, resetOwnerTuning, saveOwnerTuning } from "./voiceTune";
 
 /* Hidden owner voice tuning inside the game's Settings. Shown only after the existing Owner PIN check
@@ -101,6 +102,7 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
               Third sound layer (filler) on
             </label>
             {slider("owner-filler-gain", "Filler level (0 = about 15 dB under the voices)", getOwnerFiller().gainDb ?? 0, -30, 6, 1, " dB", (v) => setOwnerFiller({ gainDb: v }))}
+            {slider("owner-gimp-dance", "Gimp dance bursts (preview, 0 = pair dances only)", gimpDanceFreq(), 0, 3, 0.5, "x", (v) => { setGimpDanceFreq(v); bump((n: number) => n + 1); })}
             <button type="button" data-testid="owner-filler-reset" onClick={() => resetOwnerFiller()} style={small}>Reset filler</button>
             <div style={{ fontSize: 9, opacity: 0.7, marginTop: 4 }}>Saved on this phone only.</div>
           </div>
