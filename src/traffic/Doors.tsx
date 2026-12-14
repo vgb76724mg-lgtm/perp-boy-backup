@@ -1,3 +1,4 @@
+import { safeModeOn } from "../safeMode";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { logEvent, shareToMate, currentSrc } from "./traffic";
@@ -79,6 +80,7 @@ export function ShareLock({ onUnlocked, best, freeMinutes, resetText }: { onUnlo
     <div data-testid="share-lock" style={{ position: "fixed", inset: 0, zIndex: 50, background: "#0b0907", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, boxSizing: "border-box", color: "#f4f6fa", fontFamily: "ui-monospace, Menlo, monospace" }}>
       <div style={{ width: "min(380px,100%)", textAlign: "center", background: "#14100a", border: "3px solid " + GOLD, borderRadius: 18, padding: "22px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
         {done ? <div data-testid="share-lock-done" style={{ color: GOLD, fontWeight: 900, fontSize: 22 }}>🎉 RIDE ON! 24 HOURS UNLOCKED</div> : <>
+          {safeModeOn() && <button data-testid="safe-continue-share" onClick={() => { setDone(true); window.setTimeout(onUnlocked, 600); }} style={pill("linear-gradient(180deg,#4ade80,#16a34a)", "#031a0a")}>▶ CONTINUE FREE</button>}
           <div style={{ color: GOLD, fontWeight: 900, fontSize: 24, letterSpacing: "0.04em" }}>SHARE TO KEEP RIDING</div>
           <div style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>{freeMinutes} FREE MINUTES DONE FOR TODAY. ONE SHARE UNLOCKS THE NEXT 24 HOURS.</div>
           <button data-testid="share-lock-x" onClick={viaX} style={pill("#f4f6fa", "#0b0907")}><span style={{ font: "900 18px Arial, sans-serif" }}>𝕏</span> POST MY SCORE</button>

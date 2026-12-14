@@ -64,3 +64,34 @@ Invisible markers sit under the level visuals, one data file per level: `src/tri
 
 ## Like the post button
 The unlock screen has "❤️ LIKE THE POST" under the Follow button. It opens `https://x.com/intent/like?tweet_id=ID`. The ID comes from one place: `PINNED_TWEET_ID` in `src/config.ts` (or, if empty, the digits in the pinned post URL set in /host). Until one is set it uses `PINNED_TWEET_ID_PLACEHOLDER`. It cannot auto-like or verify, so nothing is gated on it. It is not on share cards, previews or the landing page.
+
+## Third sound layer ("filler") — approved by Gavin 14 Dec ("Mint")
+- A quiet, random, sparse bed of street sounds on its own lane (pocket EQ -> lane gain -> duck gain -> master limiter). Made only from each level's own game sounds: public/audio/filler/L1..L10/ (manifest + mp3 fragments, converted from the prep in /workspace/perp_boy_filler_layer).
+- It never starts, stops, delays or cuts a voice, the 12/21 stinger or SFX. It ducks by musicDuckDb (default -9 dB) under any voice and by -6 dB while the 12/21 stinger plays (80 ms down, 300 ms back). Pocket EQ -5 dB at 1.6 and 3.1 kHz keeps it out of the voice range.
+- Level: calibrated so the filler sits about 15 dB under the voices. Level 1 is trimmed a further -2 dB because its synth music is quiet.
+- Sparse: random gaps 0.7-2.2 s, sometimes a longer breath; shuffle bag, no immediate repeats, at least 3 sounds between whistles. "Voice chatter: Quiet" makes it sparser (gaps x1.6) and -3 dB; "Busy" a bit denser. Mute silences it. It only plays while a run is playing.
+- Owner control (Settings > Owner PIN): "Third sound layer (filler) on" checkbox and "Filler level" slider (-30..+6 dB). Saved on that phone only.
+- Baked settings: optional filler block in src/audio/voice_tuning.json: enabled, gainDb, levelTrimDb (L1..L10), gapS, density, duckUnderStingerDb, pocketDb.
+
+### Spare voice lines in the filler layer (hook only)
+Spare character lines that have no sprite to fire from (e.g. Prichard Brandston's "Kneel'On", once recorded) can be dropped in as rare random lines. They are requested through the normal voice queue, so they play in full, one at a time, with the usual gaps. The list is src/audio/filler_spare_lines.json and is empty for now:
+1. Add the recorded file to the world's voice list and note its clip index.
+2. Make sure the character exists in the director's cast (MK1_CAST / PARIS_CAST).
+3. Add { "ch": "prichard", "clip": <index>, "levels": [..] } to lines. minGapS (25) and chancePerCheck set how rare they are.
+
+## Like and Repost on the end screens
+- Level-complete and game-over / Play Again screens show a small "LIKE THE POST" and a "REPOST" button under the Continue / Play Again button (never covering it). Repost opens https://x.com/intent/retweet?tweet_id=ID, Like opens the like intent; both use PINNED_TWEET_ID in src/config.ts.
+- The full buttons show at most once per session on a level-complete screen (first clear) and once on the game-over screen; afterwards only small icons. Once tapped, that button stays hidden (localStorage). No reward, extra life or unlock; always skippable; not on share cards, previews or landing pages.
+
+## Owner "Safe mode (X rules)"
+- Settings > Owner PIN > "Safe mode (X rules)", default OFF, saved on that phone only (localStorage pb_owner_safe_mode_v1).
+- When ON: the 15:00 Follow unlock, "Share for an extra life" and the daily "Share to keep riding" lock each show a free CONTINUE; the follow/share ask stays beside it and gates nothing.
+
+## "Brag on X" button
+- When the player places on the leaderboard, a small optional "💬 BRAG ON X" button shows on the level-complete / game-over (Daily Perp) screen, and on the leaderboard (TOP 10) screen while the player's own saved score is on the board.
+- It opens https://x.com/intent/tweet?in_reply_to=2132215228838670359&text=... with the prefilled text "I'm #<rank> on Perp Boy with <score> 🐸 beat that 👉 <play link>?src=xreply". The player presses Post themselves. No reward, never says Follow, always skippable.
+
+## Owner on/off switches for Like, Repost and Brag on X (Gavin, 14 Dec: "Make it removable if it get in our way pls")
+- Settings > Owner PIN shows "Promo buttons (owner only)": "Like button", "Repost button", "Brag on X button". All ON by default.
+- OFF hides that button completely, with no empty gap: Like covers the end-screen Like and the unlock-screen Like; Repost covers the end-screen Repost; Brag covers both Brag placements. If both Like and Repost are hidden (or tapped), the row disappears.
+- Saved on that phone only, next to safe mode (localStorage pb_owner_promo_buttons_v1; safe mode is pb_owner_safe_mode_v1).

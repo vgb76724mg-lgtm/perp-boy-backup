@@ -13,7 +13,7 @@ import type { EffMarker, LevelMarkers } from "../triggers/markers";
    ===================================================================== */
 
 export type Prio = 0 | 1 | 2; // 0 crowd / ambient, 1 street character, 2 boss / story
-export type Trigger = "proximity" | "nearmiss" | "crash" | "paper" | "boss" | "story" | "fart" | "levelstart" | "levelclear" | "chain" | "score" | "marker";
+export type Trigger = "proximity" | "nearmiss" | "crash" | "paper" | "boss" | "story" | "fart" | "levelstart" | "levelclear" | "chain" | "score" | "marker" | "filler";
 export type World = "mk1" | "paris";
 
 export interface CharDef { clips: number[]; prio: Prio; cd: number; shuffle: boolean; label: string }

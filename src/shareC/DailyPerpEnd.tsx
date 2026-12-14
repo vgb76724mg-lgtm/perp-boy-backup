@@ -1,3 +1,6 @@
+import { safeModeOn } from "../safeMode";
+import LikePostEnd from "../LikePostEnd";
+import BragOnX from "../BragOnX";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { ShareData } from "./card";
@@ -19,7 +22,7 @@ type ShareData_ = { files?: File[]; text?: string; url?: string; title?: string 
 let advertBlob: Promise<Blob | null> | null = null;
 const getAdvert = (): Promise<Blob | null> => (advertBlob ??= fetch(ADVERT, { cache: "no-cache" }).then((r) => (r.ok ? r.blob() : null)).catch(() => { advertBlob = null; return null; }));
 
-export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => void; onScoreboard: () => void; followHandle?: string; onExtraLife?: () => void }) {
+export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => void; onScoreboard: () => void; followHandle?: string; onExtraLife?: () => void; pinnedPostUrl?: string; bragRank?: number; font?: string }) {
   const { onPlayAgain, onScoreboard, followHandle, onExtraLife } = props;
   const [tip, setTip] = useState(false);
   useEffect(() => { // install tip: only after a completed run, once per visit, until dismissed forever
@@ -125,8 +128,16 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
           ))}
         </div>
         {onExtraLife && !d.clear ? (
-          <button data-testid="dp-extra-life" onClick={() => void extraLife()} style={{ ...btn, top: 518, height: 38, left: 40, right: 40, borderWidth: 3, borderRadius: 999, background: "#ffd23f", color: INK, boxShadow: "0 3px 0 #7a5a00", font: "bold 15px 'DP Oswald', sans-serif", letterSpacing: "0.06em" }}>❤️ SHARE FOR AN EXTRA LIFE</button>
+          <>
+          <button data-testid="dp-extra-life" onClick={() => { if (safeModeOn()) { onExtraLife?.(); return; } void extraLife(); }} style={{ ...btn, top: 518, height: 38, left: 40, right: 40, borderWidth: 3, borderRadius: 999, background: "#ffd23f", color: INK, boxShadow: "0 3px 0 #7a5a00", font: "bold 15px 'DP Oswald', sans-serif", letterSpacing: "0.06em" }}>{safeModeOn() ? "▶ CONTINUE FREE" : "❤️ SHARE FOR AN EXTRA LIFE"}</button>
+        {!!onExtraLife && !d.clear && safeModeOn() && <button data-testid="dp-extra-life-share-optional" onClick={() => void extraLife()} style={{ ...abs, left: 40, right: 40, top: 557, height: 22, background: "transparent", border: "none", color: "#fff6e0", font: "bold 11px 'DP Oswald', sans-serif", letterSpacing: "0.06em", cursor: "pointer", padding: 0 }}>❤️ SHARE FOR AN EXTRA LIFE (optional, nothing locked)</button>}
+          </>
+
         ) : <div style={{ ...abs, left: 14, right: 14, top: 524, textAlign: "center", font: "italic 15px/1.2 'DP OldI', serif" }}>{ed.quote}</div>}
+        <div data-testid="dp-promo-row" style={{ ...abs, left: 14, right: 14, top: 392, height: 34, display: "flex", gap: 6, alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+          <LikePostEnd key={d.clear ? "clear" : "over"} screen={d.clear ? "clear" : "over"} pinnedPostUrl={props.pinnedPostUrl} font={props.font || "'DP Oswald', sans-serif"} />
+          <BragOnX rank={props.bragRank || 0} score={d.score} pinnedPostUrl={props.pinnedPostUrl} font={props.font || "'DP Oswald', sans-serif"} compact />
+        </div>
         <div style={{ ...abs, left: 0, right: 0, top: 560, height: 284, animation: "dpUp .45s cubic-bezier(.2,.9,.3,1.15)" }}>
           <button data-testid="dp-play-again" onClick={() => { if (ready) onPlayAgain(); }} style={{ ...btn, top: 6, height: 86, background: INK, boxShadow: "0 5px 0 #7a1010", opacity: ready ? 1 : 0.85 }}>
             <span style={{ font: "44px 'DP Anton', Impact, sans-serif", color: "#ffd23f", letterSpacing: "0.06em" }}>▶ PLAY AGAIN</span>

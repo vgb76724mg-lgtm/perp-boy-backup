@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import { effective, exportMarkersJson, getOvr, hasOvr, levelMarkers, markerOverlayOn, markersOwnerOk, onMarkersChange, resetOvr, setMarkerOverlay, setOvr } from "../triggers/markers";
+import { getOwnerFiller, onFillerChange, resetOwnerFiller, setOwnerFiller } from "./filler";
+import { onSafeModeChange, safeModeOn, setSafeMode, promoOn, setPromoOn } from "../safeMode";
+import type { PromoKey } from "../safeMode";
 import { BAKED_TUNING, TUNING, exportTuningJson, hasOwnerOverride, onTuningChange, resetOwnerTuning, saveOwnerTuning } from "./voiceTune";
 
 /* Hidden owner voice tuning inside the game's Settings. Shown only after the existing Owner PIN check
@@ -22,8 +25,8 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
   const [, bump] = useState(0);
   useEffect(() => {
     fetch("/api/session", { credentials: "include" }).then((r) => r.json()).then((j: { role?: string }) => setOwner(j.role === "owner")).catch(() => setOwner(false));
-    const u1 = onTuningChange(() => setD(draftOf())), u2 = onMarkersChange(() => bump((n: number) => n + 1));
-    return () => { u1(); u2(); };
+    const u1 = onTuningChange(() => setD(draftOf())), u3 = onFillerChange(() => bump((n: number) => n + 1)); const u4 = onSafeModeChange(() => bump((n: number) => n + 1)); const u2 = onMarkersChange(() => bump((n: number) => n + 1));
+    return () => { u1(); u2(); u3(); u4(); };
   }, []);
   useEffect(() => { markersOwnerOk(owner === true); }, [owner]);
   const login = async (): Promise<void> => {
@@ -76,6 +79,31 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
             <button type="button" data-testid="owner-tune-export" onClick={() => { const s = exportTuningJson(); setExported(s); void navigator.clipboard?.writeText(s).then(() => setNote("Export copied.")).catch(() => setNote("Copy the export below.")); }} style={{ ...small, borderColor: accent, color: accent }}>Export</button>
           </div>
           {exported && <textarea data-testid="owner-tune-export-text" readOnly value={exported} onFocus={(e: { target: { select: () => void } }) => e.target.select()} style={{ width: "100%", boxSizing: "border-box", marginTop: 6, minHeight: 64, fontSize: 10, background: "#0b0f1c", color: "#f5f7fa", border: "1px solid #2a3245", borderRadius: 8 }} />}
+          <div data-testid="owner-safe" style={{ marginTop: 8, borderTop: "1px dashed #2a3245", paddingTop: 6 }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11, fontWeight: 800 }}>
+              <input data-testid="owner-safe-mode" type="checkbox" checked={safeModeOn()} onChange={(e: { target: { checked: boolean } }) => setSafeMode(e.target.checked)} style={{ width: 20, height: 20, accentColor: accent }} />
+              Safe mode (X rules)
+            </label>
+            <div style={{ fontSize: 9, opacity: 0.7, marginTop: 4 }}>Off by default. On: the Follow unlock, extra-life share and daily share lock become a free CONTINUE; the follow/share ask stays beside it and gates nothing. Saved on this phone only.</div>
+          <div data-testid="owner-promo" style={{ marginTop: 8, borderTop: "1px dashed #2a3245", paddingTop: 6 }}>
+            <div style={{ opacity: 0.8, marginBottom: 4 }}>Promo buttons (owner only)</div>
+            {([["like", "Like button"], ["repost", "Repost button"], ["brag", "Brag on X button"]] as [PromoKey, string][]).map(([key, label]: [PromoKey, string]) => (
+              <label key={key} style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                <input data-testid={"owner-promo-" + key} type="checkbox" checked={promoOn(key)} onChange={(e: { target: { checked: boolean } }) => setPromoOn(key, e.target.checked)} style={{ width: 20, height: 20, accentColor: accent }} />
+                {label} {promoOn(key) ? "(on)" : "(off, hidden)"}
+              </label>
+            ))}
+          </div>
+          </div>
+          <div data-testid="owner-filler" style={{ marginTop: 8, borderTop: "1px dashed #2a3245", paddingTop: 6 }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11, fontWeight: 800 }}>
+              <input data-testid="owner-filler-on" type="checkbox" checked={!getOwnerFiller().off} onChange={(e: { target: { checked: boolean } }) => setOwnerFiller({ off: !e.target.checked })} style={{ width: 20, height: 20, accentColor: accent }} />
+              Third sound layer (filler) on
+            </label>
+            {slider("owner-filler-gain", "Filler level (0 = about 15 dB under the voices)", getOwnerFiller().gainDb ?? 0, -30, 6, 1, " dB", (v) => setOwnerFiller({ gainDb: v }))}
+            <button type="button" data-testid="owner-filler-reset" onClick={() => resetOwnerFiller()} style={small}>Reset filler</button>
+            <div style={{ fontSize: 9, opacity: 0.7, marginTop: 4 }}>Saved on this phone only.</div>
+          </div>
           <div data-testid="owner-markers" style={{ marginTop: 8, borderTop: "1px dashed #2a3245", paddingTop: 6 }}>
             <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11, fontWeight: 800 }}>
               <input data-testid="owner-markers-show" type="checkbox" checked={markerOverlayOn()} onChange={(e: { target: { checked: boolean } }) => setMarkerOverlay(e.target.checked)} style={{ width: 20, height: 20, accentColor: accent }} />

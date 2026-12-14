@@ -95,6 +95,9 @@ import {
   updateFx,
   upsertScore,
 } from "../game/engine";
+import LikePostEnd from "../LikePostEnd";
+import BragOnX, { myBoardRank, mySavedBoard } from "../BragOnX";
+import { FillerLayer } from "../audio/filler";
 
 function BmxBars(props: { tilt: number; px: number }) {
   const deg = props.tilt * 16;
@@ -203,6 +206,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   onLevelClearRef.current = onLevelClear;
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<Game>(newGame(STAGES[0]));
+  const fillerRef = useRef<FillerLayer | null>(null); // third sound layer (own lane)
   useEffect(() => { (window as unknown as { __pbGame?: () => Game }).__pbGame = () => gameRef.current; }, []);
   const inputRef = useRef<Input>({ left: false, right: false, up: false, down: false, throwReq: false, axis: 0, steerMul: CTRL_SPEED });
   const phaseRef = useRef<Phase>("start");
@@ -413,6 +417,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           lim.attack.setValueAtTime(0.003, ac.currentTime);
           lim.release.setValueAtTime(0.12, ac.currentTime);
           const outTrim = ac.createGain(); outTrim.gain.setValueAtTime(MIX_OUT_TRIM, ac.currentTime); lim.connect(outTrim); outTrim.connect(ac.destination);
+          // third sound layer: own lane into the same limiter; reads state only, never touches voices / stinger / SFX
+          try { fillerRef.current = new FillerLayer(ac, lim, { level: () => stageIdxRef.current + 1, playing: () => phaseRef.current === "playing", soundOn: () => soundRef.current, voiceOn: () => voiceActiveRef.current || voice2ActiveRef.current, stingerOn: () => stingerActiveRef.current, requestSpare: (ch: string, clip: number) => { directorRef.current.request({ ch, clip, trig: "filler", now: performance.now() }); } }); } catch { /* filler unavailable */ }
           const duck = ac.createGain();
           duck.gain.setValueAtTime(1, ac.currentTime);
           duck.connect(lim);
@@ -1424,6 +1430,16 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 </button>
               </div>
             )}
+            {phase === "start" && showBoard && (
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: 8, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
+                <BragOnX rank={mySavedBoard(scoreEntries, initials).rank} score={mySavedBoard(scoreEntries, initials).score} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} compact />
+              </div>
+            )}
+            {phase === "clear" && !(stageIdx >= STAGES.length - 1 && !onWorldComplete) && (
+              <div style={{ position: "absolute", left: 0, right: 0, top: "calc(" + overlayTop + " + 58px)", display: "flex", justifyContent: "center", padding: "0 6px", boxSizing: "border-box", pointerEvents: "none" }}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "center", maxWidth: "100%", pointerEvents: "none" }}><LikePostEnd key={phase} screen={phase === "clear" ? "clear" : "over"} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /><BragOnX rank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} score={Math.floor(gameRef.current.score)} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /></div>
+              </div>
+            )}
             {overlayLabel !== "" && (
               <div style={{ position: "absolute", left: 0, right: 0, top: overlayTop, display: "flex", justifyContent: "center", lineHeight: 1.2 }}>
                 <button
@@ -1529,7 +1545,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       {(phase === "over" || (phase === "clear" && stageIdx >= STAGES.length - 1 && !onWorldComplete)) && (
         <DailyPerpEnd score={Math.floor(gameRef.current.score)} level={gameRef.current.stage.id} papers={gameRef.current.deliveries} total={gameRef.current.subs}
           clear={phase === "clear"} place={STAGES[stageIdx].name.toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())}
-          followHandle={follow?.handle} onPlayAgain={() => { advance(); blurActive(); }} onScoreboard={() => blurActive()} onExtraLife={phase === "over" && !extraUsedRef.current ? continueRun : undefined} />
+          followHandle={follow?.handle} onPlayAgain={() => { advance(); blurActive(); }} onScoreboard={() => blurActive()} onExtraLife={phase === "over" && !extraUsedRef.current ? continueRun : undefined} pinnedPostUrl={follow?.pinnedPostUrl} bragRank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} font={theme.font.family} />
       )}
       {sponsorOn && <SponsorCard seconds={5} onDone={() => { sponsorOnRef.current = false; setSponsorOn(false); advance(); blurActive(); }} />}
       <LegalFooter />

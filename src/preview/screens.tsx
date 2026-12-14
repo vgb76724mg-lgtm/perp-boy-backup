@@ -9,6 +9,7 @@ import type { GateReason } from "./api";
 import type { ReactNode } from "react";
 import { adoptFromUrl, fromX } from "../traffic/traffic";
 import { NotOnXDoor, ShareLock } from "../traffic/Doors";
+import { safeModeOn, promoOn } from "../safeMode";
 
 const frame: CSSProperties = {
   minHeight: "100dvh",
@@ -139,6 +140,9 @@ function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked, extra, xF
             {!xFirst && state === "idle" && <div style={{ color: "#8a8068", fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", borderTop: "1px solid #3a3020", paddingTop: 10 }}>OR, ON X:</div>}
             <div className="follow-flash" data-testid="follow-headline" style={{ fontWeight: 900, fontSize: 24, lineHeight: 1.15, letterSpacing: "0.04em", whiteSpace: "nowrap" }}>FOLLOW · PLAY FREE!!</div>
             <div data-testid="follow-subtext" style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>{freeMinutes} MIN FREE PLAY COMPLETE — FOLLOW / LIKE 👍 @{handle} ON X TO UNLOCK 24 HOURS OF FREE PLAY!</div>
+            {safeModeOn() && state === "idle" && (
+              <button data-testid="safe-continue" onClick={() => void unlock()} className="follow-green-a" style={greenBtn}>▶ CONTINUE FREE</button>
+            )}
             {state === "idle" ? (
               <a data-testid="follow-button" data-beat={beat} href={followUrl(handle)} target="_blank" rel="noopener" onClick={onFollowClick} className={beat === "a" ? "follow-green-a" : "follow-green-b"} style={greenBtn}><span style={{ fontSize: "1.1em" }}>➡️</span><span style={{ whiteSpace: "nowrap" }}>{beat === "a" ? "FOLLOW TO PLAY" : "PLAY FREE!!"}</span><span style={{ fontSize: "1.1em" }}>⬅️</span></a>
             ) : (
@@ -147,7 +151,7 @@ function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked, extra, xF
                 {fallback && <button data-testid="follow-fallback" onClick={() => void unlock()} className="follow-green-a" style={greenBtn}>I FOLLOWED — UNLOCK 24 HOURS NOW!</button>}
               </>
             )}
-            {state === "idle" && (() => { const lk = likeTweetId(pinnedPostUrl); return (
+            {state === "idle" && promoOn("like") && (() => { const lk = likeTweetId(pinnedPostUrl); return (
               <a data-testid="like-button" data-placeholder={lk.placeholder ? "true" : "false"} href={likeIntentUrl(lk.id)} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 52, padding: "0 12px", borderRadius: 14, fontWeight: 900, fontSize: 17, letterSpacing: "0.05em", textDecoration: "none", boxSizing: "border-box", color: "#ffd6e4", background: "linear-gradient(180deg, #5a1230, #3a0a20)", border: "2px solid #ff5c8a", fontFamily: "inherit" }}><span style={{ fontSize: "1.2em" }}>❤️</span><span style={{ whiteSpace: "nowrap" }}>LIKE THE POST</span></a>
             ); })()}
             {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>{error}</div>}
