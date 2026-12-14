@@ -33,7 +33,7 @@ export const DIRECTOR = {
 
 /* ---------- bait budget: target number of "big" lines (prio >= 1) per level, spread along its length ---------- */
 export const BAIT_BUDGET: Record<World, number[]> = {
-  mk1: [6, 7, 9, 10, 11],      // L1..L5
+  mk1: [11, 11, 12, 12, 13],  // L1..L5 (15 Dec: raised from 6/7/9/10/11 so the extra Bo / Karen / Tinfoil triggers are not budget-blocked; Gavin: L1-5 too quiet)
   paris: [10, 11, 12, 12, 13], // L6..L10
 };
 /* ---------- breathing room per level (14 Dec 2026, Gavin: "Space out the voice lines on Mk 1 Level 5") ----------
@@ -41,7 +41,7 @@ export const BAIT_BUDGET: Record<World, number[]> = {
    Waiting lines are kept alive until the gap opens (see expire), so a longer gap never loses a character's first line.
    Reference: live Mk 1 plays one line per ~8-9 s on every level. Mk 1 L5 target ~10-14 s. */
 export const LEVEL_GAP_S: Record<World, number[]> = {
-  mk1: [0, 0, 0, 8, 11],        // L1..L5
+  mk1: [4, 4, 4, 4, 4],         // L1..L5 (15 Dec: one line every ~4-5 s at Normal; was 0/0/0/8/11)
   paris: [8, 8, 8, 8, 8],       // L6..L10
 };
 export const BAIT_SPREAD = 0.45; // a big line needs >= 45% of (length / budget) of road since the last big line (boss lines exempt)
@@ -49,8 +49,8 @@ export const BAIT_SPREAD = 0.45; // a big line needs >= 45% of (length / budget)
 /* ---------- cast tables (clip index = voice-bus index in each world's catalog) ---------- */
 export const MK1_CAST: Record<string, CharDef> = {
   oldbo: { clips: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], prio: 2, cd: 3, shuffle: false, label: "Old Bo (old fellas)" }, // keeps Mk 1's own 6-statement bag + hairy-legs rule
-  karen: { clips: [12, 13, 14], prio: 1, cd: 6, shuffle: true, label: "Karen FASCIST!" },
-  tinfoil: { clips: [15, 16], prio: 1, cd: 8, shuffle: false, label: "Tinfoil Guy" },
+  karen: { clips: [12, 13, 14], prio: 1, cd: 3.5, shuffle: true, label: "Karen FASCIST!" }, // cd 6 -> 3.5 (15 Dec): lets her approach / pass / parting triggers each speak
+  tinfoil: { clips: [15, 16], prio: 1, cd: 3.5, shuffle: false, label: "Tinfoil Guy" },
 };
 export const PARIS_CAST: Record<string, CharDef> = {
   gilets: { clips: [0, 1], prio: 1, cd: 9, shuffle: true, label: "Gilets jaunes" },
@@ -112,7 +112,7 @@ export interface VReq { ch: string; clip: number; vol: number; trig: Trigger; pr
 export interface VLog { ov?: boolean; t: number; w: World; lvl: number; ch: string; clip: number; file: string; trig: Trigger; prio: Prio }
 
 interface Ent { kind: string; x: number; y: number }
-interface GLike { px: number; py: number; lives: number; deliveries: number; length: number; hz: Ent[]; oldMen: Array<{ kind: number; x: number; y: number }>; stage: { id: number; lvl?: number } }
+interface GLike { px: number; py: number; lives: number; deliveries: number; length: number; hz: Ent[]; oldMen: Array<{ kind: number; x: number; y: number }>; stage: { id: number; lvl?: number }; voiceQ?: number[]; manSeen?: number }
 
 function w2i(w: World, lvl: number): number { const i = w === "mk1" ? lvl - 1 : lvl - 6; return Math.max(0, Math.min(4, i)); }
 
@@ -125,6 +125,8 @@ export class VoiceDirector {
   sinceOv = 99; ovPlan: { at: number; endAt: number; ch: string; clip: number } | null = null; ovActive = false;
   lvl = 0; len = 2500; bigUsed = 0; lastBigPy = -1e9;
   prevLives = -1; prevDel = -1; started = false; passed = new WeakSet<object>();
+  /** where each old fella spawned (they drift along the pavement), so an "oldman" marker can find its fella */
+  omY0 = new WeakMap<object, number>();
   /* hidden trigger markers (src/triggers): per-level data, fired ids, bound live sprites, recent line starts (for the lpm cap) */
   mk: LevelMarkers = { level: 0, lpmCap: 7, markers: [] }; mkFired = new Set<string>(); mkHz = new Map<string, unknown>(); starts: number[] = [];
   /** UI hook for sfx / loop markers */
@@ -166,6 +168,7 @@ export class VoiceDirector {
   /** no-repeat shuffle bag for interchangeable lines; never the same line twice in a row, even across a reshuffle */
   draw(ch: string, want: number, forced: boolean): number {
     const pool = this.pools[ch];
+    if (forced && this.w === "mk1" && pool && pool.length > 1 && pool.includes(want) && this.lastLine.get(ch) === want) want = pool.find((c: number) => c !== want) as number; // 15 Dec: a forced engine cue (Tinfoil told/wake) never repeats the line just played
     if (forced || !pool || !pool.includes(want)) return want;
     let bag = this.bags.get(ch) || [];
     if (bag.length === 0) {
@@ -174,7 +177,9 @@ export class VoiceDirector {
       const last = this.lastLine.get(ch);
       if (bag.length > 1 && bag[0] === last) { const t = bag[0]; bag[0] = bag[1]; bag[1] = t; }
     }
-    const c = bag.shift() as number; this.bags.set(ch, bag); return c;
+    let c = bag.shift() as number;
+    if (this.w === "mk1" && c === this.lastLine.get(ch) && pool.length > 1) { const alt = pool.find((x: number) => x !== c) as number; const k = bag.indexOf(alt); if (k >= 0) bag[k] = c; c = alt; } // 15 Dec: never the same line twice in a row, even when a forced cue played it without using the bag
+    this.bags.set(ch, bag); return c;
   }
   expire(now: number): void {
     // a character's FIRST line of the level waits a little longer (UNHEARD_STALE_S) so everyone gets heard; repeats use the normal stale times
@@ -262,9 +267,23 @@ export class VoiceDirector {
   runMarkers(g: GLike, now: number): void {
     const recent = (): number => { const cut = now - 60000; while (this.starts.length && this.starts[0] < cut) this.starts.shift(); return this.starts.length; };
     const log = (m: EffMarker, py: number): void => { const w = window as unknown as { __pbMarkerLog?: Array<{ t: number; id: string; py: number; lvl: number }> }; (w.__pbMarkerLog = w.__pbMarkerLog || []).push({ t: Math.round(now), id: m.id, py: Math.round(py), lvl: this.lvl }); };
+    for (const o of g.oldMen) if (!this.omY0.has(o)) this.omY0.set(o, o.y);
     for (const m0 of this.mk.markers) {
       if (m0.kind === "engine" || this.mkFired.has(m0.id)) continue;
       const m = effective(m0); if (!m.enabled) continue;
+      if (m.kind === "pass" && m.bind === "oldman") {
+        /* Old Bo (the old fellas): rides past the fella -> he gets his next statement from Mk 1's own bag via the normal voice queue (same path as when you meet him) */
+        if (this.w !== "mk1" || !g.voiceQ) continue;
+        let h = this.mkHz.get(m.id) as Ent | undefined;
+        if (!h) { let bd = 60; for (const o of g.oldMen) { const d = Math.abs((this.omY0.get(o) ?? o.y) - m0.y); if (d < bd) { bd = d; h = o as unknown as Ent; } } if (h) this.mkHz.set(m.id, h); }
+        if (!h) continue;
+        const ahead = h.y + m.dy - g.py;
+        if (ahead < m.lead && ahead > -24) {
+          this.mkFired.add(m.id);
+          if (Math.abs(h.x + m.dx - g.px) < m.reach && (!m.extra || recent() < this.mk.lpmCap)) { g.voiceQ.push(Math.max(2, g.manSeen ?? 2)); log(m, g.py); }
+        } else if (ahead <= -24) this.mkFired.add(m.id);
+        continue;
+      }
       if (m.kind === "pass") {
         if (!m.bind || !m.ch || !this.pools[m.ch]) continue;
         let h = this.mkHz.get(m.id) as Ent | undefined;

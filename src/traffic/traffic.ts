@@ -24,6 +24,13 @@ export function fromX(): boolean {
     return first === "x" || first === "s" || inAppBrowser() === "X";
   } catch { return false; }
 }
+/** 15 Dec: players whose tracked first-touch source is X (t.co / x.com / twitter.com referrer, src=x / twitter / xreply, or X's in-app browser) only ever see X buttons: the non-X doors (share with a mate, sponsor card) are hidden for them. Everyone else sees everything as before. */
+export function xOnlyPlayer(): boolean {
+  try {
+    const first = localStorage.getItem(SRC_KEY) || "";
+    return first === "x" || first === "xreply" || first === "twitter" || inAppBrowser() === "X";
+  } catch { return false; }
+}
 export function currentSrc(): string { try { return localStorage.getItem(SRC_KEY) || "direct"; } catch { return "direct"; } }
 
 /** Fire-and-forget event into the private counter (never public, never blocks play). */

@@ -18,7 +18,7 @@ export interface VoiceTuning {
   chatter: Record<Chatter, number>; // gap multipliers, each 0.3..3
 }
 export const DEFAULT_TUNING: VoiceTuning = {
-  gaps: [0, 0, 0, 8, 11, 8, 8, 8, 8, 8],
+  gaps: [4, 4, 4, 4, 4, 8, 8, 8, 8, 8],
   overlapChance: 0.125, overlapMinLinesBetween: 7,
   voiceGainDb: 0, musicDuckDb: -9, sfxDipDb: -6,
   chatter: { quiet: 1.6, normal: 1, busy: 0.65 },

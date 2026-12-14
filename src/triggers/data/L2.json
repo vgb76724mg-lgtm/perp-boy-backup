@@ -1,6 +1,6 @@
 {
  "level": 2,
- "lpmCap": 0,
+ "lpmCap": 24,
  "note": "Markers are invisible in play. kind: pass = fires once when Perp rides past the bound sprite (replaces the old near-miss trigger); point = fixed spot; sfx / loop = sound hooks; engine = reference only (the engine fires it). Edit y/x/lead/reach/enabled/ch/clip here, or use tune_markers.mjs with the Export from the owner panel. L2 is the quiet level: lpmCap 0 keeps its markers silent so its voice rate stays as before; raise lpmCap (e.g. 2) to let them speak.",
  "markers": [
   {
@@ -50,6 +50,118 @@
    "x": 15,
    "label": "Old fella (line fired by the engine as you meet him; shown for reference)",
    "enabled": true
+  },
+  {
+   "id": "L2-karen-1-part",
+   "kind": "pass",
+   "bind": "karen",
+   "ch": "karen",
+   "y": 620,
+   "x": 10,
+   "off": 170,
+   "lead": 0,
+   "reach": 56,
+   "label": "KAREN parting shout (170 px after the sprite)",
+   "enabled": true,
+   "extra": true
+  },
+  {
+   "id": "L2-karen-1-appr",
+   "kind": "pass",
+   "bind": "karen",
+   "ch": "karen",
+   "y": 620,
+   "x": 10,
+   "off": -220,
+   "lead": 0,
+   "reach": 56,
+   "label": "KAREN heads-up (220 px before the sprite)",
+   "enabled": true,
+   "extra": true
+  },
+  {
+   "id": "L2-karen-2-part",
+   "kind": "pass",
+   "bind": "karen",
+   "ch": "karen",
+   "y": 1450,
+   "x": 12,
+   "off": 170,
+   "lead": 0,
+   "reach": 56,
+   "label": "KAREN parting shout (170 px after the sprite)",
+   "enabled": true,
+   "extra": true
+  },
+  {
+   "id": "L2-karen-2-appr",
+   "kind": "pass",
+   "bind": "karen",
+   "ch": "karen",
+   "y": 1450,
+   "x": 12,
+   "off": -220,
+   "lead": 0,
+   "reach": 56,
+   "label": "KAREN heads-up (220 px before the sprite)",
+   "enabled": true,
+   "extra": true
+  },
+  {
+   "id": "L2-tinfoil-1-part",
+   "kind": "pass",
+   "bind": "tinfoil",
+   "ch": "tinfoil",
+   "y": 1880,
+   "x": 20,
+   "off": 170,
+   "lead": 0,
+   "reach": 56,
+   "label": "TINFOIL parting shout (170 px after the sprite)",
+   "enabled": true,
+   "extra": true
+  },
+  {
+   "id": "L2-tinfoil-1-appr",
+   "kind": "pass",
+   "bind": "tinfoil",
+   "ch": "tinfoil",
+   "y": 1880,
+   "x": 20,
+   "off": -220,
+   "lead": 0,
+   "reach": 56,
+   "label": "TINFOIL heads-up (220 px before the sprite)",
+   "enabled": true,
+   "extra": true
+  },
+  {
+   "id": "L2-oldbo-pass-1",
+   "kind": "pass",
+   "bind": "oldman",
+   "ch": "oldbo",
+   "y": 2120,
+   "x": 15,
+   "off": 0,
+   "lead": 0,
+   "reach": 999,
+   "label": "OLD BO passes (next statement from Mk 1's bag)",
+   "enabled": true,
+   "extra": true
+  },
+  {
+   "id": "L2-oldbo-part-1",
+   "kind": "pass",
+   "bind": "oldman",
+   "ch": "oldbo",
+   "y": 2120,
+   "x": 15,
+   "off": 170,
+   "lead": 0,
+   "reach": 999,
+   "label": "OLD BO parting heckle (170 px after the fella)",
+   "enabled": true,
+   "extra": true
   }
  ]
 }

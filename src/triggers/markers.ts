@@ -12,7 +12,7 @@ import L10 from "./data/L10.json";
 /* =====================================================================
    HIDDEN TRIGGER MARKERS (14 Dec 2026, Gavin: "Perp triggers the sprites' voice / reaction / sound as he progresses; the references stay under the
    visuals, unseen"). One data file per level: src/triggers/data/L1..L10.json (L1-5 = Mk 1, L6-10 = Paris).
-   - kind "pass":  bound to a sprite (bind = its hazard kind). Fires ONCE per pass when Perp rides past that sprite (same window the old near-miss
+   - kind "pass":  bound to a sprite (bind = its hazard kind, or "oldman" = one of the old fellas / Old Bo; optional `off` shifts the trigger before / after the sprite). Fires ONCE per pass when Perp rides past that sprite (same window the old near-miss
                    trigger used: from lead px before it to 24 px past it, within reach px sideways). It REPLACES the old hard-coded near-miss trigger 1:1.
    - kind "point": a fixed spot on the street (y, x). Fires once when Perp reaches it. Used for the Paris level-start boss call.
    - kind "sfx":   plays one SoundName from the SFX pool (never cuts a voice). kind "loop": fades a sound loop in/out under the voices.
@@ -26,6 +26,8 @@ export interface Marker {
   id: string; kind: MarkerKind; label: string; enabled: boolean;
   y: number; x?: number; bind?: string; ch?: string; clip?: number;
   lead?: number; reach?: number; extra?: boolean; onceAt?: string;
+  /** data-level offset (px) from the bound sprite: negative = before it (approach), positive = after it (parting line). Owner nudges (dy) add to it. */
+  off?: number;
   sfx?: string; src?: string; gain?: number; holdS?: number;
 }
 export interface LevelMarkers { level: number; lpmCap: number; note?: string; markers: Marker[] }
@@ -60,7 +62,7 @@ export function hasOvr(): boolean { return Object.keys(ovr).length > 0; }
 export interface EffMarker extends Marker { dy: number; dx: number; lead: number; reach: number }
 export function effective(m: Marker): EffMarker {
   const o = ovr[m.id] || {};
-  return { ...m, enabled: o.enabled ?? m.enabled, dy: o.dy ?? 0, dx: o.dx ?? 0, lead: o.lead ?? m.lead ?? 0, reach: m.reach ?? 20 };
+  return { ...m, enabled: o.enabled ?? m.enabled, dy: (o.dy ?? 0) + (m.off ?? 0), dx: o.dx ?? 0, lead: o.lead ?? m.lead ?? 0, reach: m.reach ?? 20 };
 }
 export function exportMarkersJson(): string {
   const out: Record<string, MarkerOvr> = {}; for (const [k, v] of Object.entries(ovr)) if (Object.keys(v).length) out[k] = v;

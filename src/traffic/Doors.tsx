@@ -1,7 +1,7 @@
 import { safeModeOn } from "../safeMode";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { logEvent, shareToMate, currentSrc } from "./traffic";
+import { logEvent, shareToMate, currentSrc, xOnlyPlayer } from "./traffic";
 import { intentUrl, newShareId } from "../shareC/captions";
 
 /* Unlock doors for the 15:00 lock. All trust-based: a share counts when the share sheet resolves or the X intent opens. */
@@ -47,6 +47,7 @@ export function NotOnXDoor({ onUnlocked, prominent }: { onUnlocked: () => void; 
     logEvent("share", { src: "mate" });
     if (await unlock("share", currentSrc())) onUnlocked(); else setErr("Could not unlock just now. Try again.");
   };
+  if (xOnlyPlayer()) return null; // X players: X buttons only (follow / share / like / repost / brag)
   if (sponsor) return <SponsorCard testid="door-sponsor" label="TODAY'S RIDE IS BROUGHT TO YOU BY…" onDone={async () => { setSponsor(false); if (await unlock("sponsor", currentSrc())) onUnlocked(); else setErr("Could not unlock just now. Try again."); }} />;
   return (
     <div data-testid="not-on-x" style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: prominent ? "none" : "1px solid #3a3020", paddingTop: prominent ? 0 : 10 }}>
@@ -84,7 +85,7 @@ export function ShareLock({ onUnlocked, best, freeMinutes, resetText }: { onUnlo
           <div style={{ color: GOLD, fontWeight: 900, fontSize: 24, letterSpacing: "0.04em" }}>SHARE TO KEEP RIDING</div>
           <div style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>{freeMinutes} FREE MINUTES DONE FOR TODAY. ONE SHARE UNLOCKS THE NEXT 24 HOURS.</div>
           <button data-testid="share-lock-x" onClick={viaX} style={pill("#f4f6fa", "#0b0907")}><span style={{ font: "900 18px Arial, sans-serif" }}>𝕏</span> POST MY SCORE</button>
-          <button data-testid="share-lock-mate" onClick={() => void viaMate()} style={pill("linear-gradient(180deg,#4ade80,#16a34a)", "#031a0a")}>📲 SHARE WITH A MATE</button>
+          {!xOnlyPlayer() && <button data-testid="share-lock-mate" onClick={() => void viaMate()} style={pill("linear-gradient(180deg,#4ade80,#16a34a)", "#031a0a")}>📲 SHARE WITH A MATE</button>}
           {err && <div style={{ color: "#ff8a8a", fontSize: 12 }}>{err}</div>}
           {resetText && <div style={{ color: "#8a8068", fontSize: 10 }}>{resetText}</div>}
         </>}
