@@ -1,4 +1,4 @@
-```yaml
+
 name: Keep warm (Render)
 
 # Pings a lightweight API endpoint every 10 minutes so the free Render service
@@ -25,4 +25,4 @@ jobs:
     steps:
       - name: Ping /api/session
         run: curl --max-time 60 -fsS -A "KeepWarmBot/1.0" https://perp-boy-backup.onrender.com/api/session > /dev/null && echo "warm: HTTP 200"
-```
+
