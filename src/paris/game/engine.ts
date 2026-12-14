@@ -11,6 +11,7 @@ import type {
 } from "./types";
 import type { Pup } from "../npcs/pavementPup";
 import { spawnPups, updatePups, drawPup, paperHitsPup } from "../npcs/pavementPup";
+import { swapSprite } from "../spriteSwap"; // PREVIEW sprite swap registry (drop-in replacements)
 import { KAREN_ROTATE, paperHitsKaren } from "../npcs/karen";
 import { rollBritish } from "../npcs/parade";
 import { drawWheelie, drawCone, drawWorks } from "../npcs/parade";
@@ -936,6 +937,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       break;
     }
     case "dopeyPink": case "dopeyGreen": {
+      if (swapSprite(ctx, bx, by, h, t, cam)) break; // PREVIEW registry swap (gimps)
       const sway = Math.round(Math.sin(h.t * 2.2 + (h.kind === "dopeyPink" ? 0 : 1.4)) * 1.5);
       drawSpriteAt(ctx, h.kind === "dopeyPink" ? spr.dopeyPink : spr.dopeyGreen, bx + sway, by, false);
       ellipse(ctx, bx + sway, by - 9, 6, 3, "rgba(95,240,255,0.30)");
