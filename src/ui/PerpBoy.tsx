@@ -6,6 +6,10 @@ import { shareTweetUrl, followShareTweetUrl } from "../share";
 import { loadStats, recordFinish, recordPlay } from "../stats";
 import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
+import { markerOverlayOn, startMarkerLoop } from "../triggers/markers";
+import { drawMarkerOverlay } from "../triggers/overlay";
+import { proj as markerProj } from "../game/engine";
+import { AHEAD as MARKER_AHEAD } from "../game/types";
 import { VoiceDirector } from "../audio/director";
 import { voiceGainMul, musicDuckGain, sfxDipGain } from "../audio/voiceTune";
 import VoiceChatterSetting from "../audio/VoiceChatterSetting";
@@ -561,10 +565,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   // hard = true: the player left the screen / muted (the only times a line may be silenced). hard = false (level end, restart, next level): the queue is cleared,
   // the 12/21 stinger stops, but a line that is already playing is NEVER cut: it plays to its natural end.
   // stinger deck follows the voices: ducked ~-9 dB (musicDuckDb) while any voice plays, back to full when the voices end. Never paused or cut by a voice.
+  // the stinger eases under a voice / back up (0.22 s in, 0.45 s out) so its spoken tail never sounds chopped; it is only ever ducked, never paused or cut
+  const STINGER_DUCK_IN_S = 0.22, STINGER_DUCK_OUT_S = 0.45;
   const duckStinger = useCallback((under: boolean): void => {
     const ac = audioRef.current; const stingerDeck = stingerGainRef.current;
     if (!ac || !stingerDeck || !stingerActiveRef.current) return;
-    try { const now = ac.currentTime; stingerDeck.gain.cancelScheduledValues(now); stingerDeck.gain.setValueAtTime(stingerDeck.gain.value, now); stingerDeck.gain.linearRampToValueAtTime(STINGER_GAIN * (under ? musicDuckGain() : 1), now + (under ? DUCK_IN_S : DUCK_OUT_S)); } catch { /* audio unavailable */ }
+    try { const now = ac.currentTime; stingerDeck.gain.cancelScheduledValues(now); stingerDeck.gain.setValueAtTime(stingerDeck.gain.value, now); stingerDeck.gain.linearRampToValueAtTime(STINGER_GAIN * (under ? musicDuckGain() : 1), now + (under ? STINGER_DUCK_IN_S : STINGER_DUCK_OUT_S)); } catch { /* audio unavailable */ }
   }, []);
   const stopVoice = useCallback((hard: boolean = true): void => {
     if (!hard) {
@@ -691,6 +697,14 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     if (!soundRef.current || !ac) return;
     try { playSound(ac, n); } catch { /* audio unavailable */ }
   }, []);
+  // hidden trigger markers: sfx / loop hooks (voice markers go through the director queue)
+  useEffect(() => {
+    directorRef.current.fx = (m) => {
+      if (m.kind === "sfx" && m.sfx) sfx(m.sfx as SoundName);
+      else if (m.kind === "loop") startMarkerLoop(m, () => voiceActiveRef.current || voice2ActiveRef.current, () => musicDuckGain(), () => soundRef.current);
+    };
+    return () => { directorRef.current.fx = null; };
+  }, [sfx]);
   const resetInput = useCallback((): void => {
     const i = inputRef.current;
     i.left = false; i.right = false; i.up = false; i.down = false; i.throwReq = false; i.axis = 0;
@@ -1060,6 +1074,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         updateFx(g, dt);
       }
       render(ctx, g, phaseRef.current, spr, highRef.current, now / 1000, boardViewRef.current, titleUiRef.current);
+      if (markerOverlayOn() && phaseRef.current !== "start") drawMarkerOverlay(ctx, g, directorRef.current, markerProj, MARKER_AHEAD, W, H); // owner-only marker view (Owner PIN or ?dev=1)
       const pph = phaseRef.current;
       if ((pph === "playing" || pph === "paused") && restartArmRef.current > 0 && now - restartArmRef.current < 2500) {
         ctx.fillStyle = "rgba(120,10,20,0.82)"; ctx.fillRect(0, 150, W, 40);

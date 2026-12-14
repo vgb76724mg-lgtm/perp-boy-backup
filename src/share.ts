@@ -1,4 +1,4 @@
-import { PLAY_URL } from "./config";
+import { PINNED_TWEET_ID, PLAY_URL, TWEET_ID_PLACEHOLDER } from "./config";
 
 export function outOfPlaysTweetUrl(maxPlays: number): string {
   const text = "Burned all " + maxPlays + " plays on my PERP BOY preview pass 🐸🚲📰 Get your own link: " + PLAY_URL;
@@ -26,3 +26,11 @@ export function shareTweetUrl(score: number, level: number, clearedAll: boolean)
     : "Just scored " + pts + " pts reaching Level " + level + " on PERP BOY! 🐸🚲📰 Dodged the Karens & Pavement Pups — beat my score: " + PLAY_URL;
   return "https://x.com/intent/tweet?text=" + encodeURIComponent(text);
 }
+
+/** the numeric post ID: config value first, else the digits in the pinned post URL set in /host, else the clear placeholder */
+export function likeTweetId(pinnedPostUrl?: string): { id: string; placeholder: boolean } {
+  if (/^[0-9]{5,25}$/.test(PINNED_TWEET_ID)) return { id: PINNED_TWEET_ID, placeholder: false };
+  const m = /status\/([0-9]{5,25})/.exec(pinnedPostUrl || "");
+  return m ? { id: m[1], placeholder: false } : { id: TWEET_ID_PLACEHOLDER, placeholder: true };
+}
+export function likeIntentUrl(id: string): string { return "https://x.com/intent/like?tweet_id=" + encodeURIComponent(id); }

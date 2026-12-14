@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
+import { effective, exportMarkersJson, getOvr, hasOvr, levelMarkers, markerOverlayOn, markersOwnerOk, onMarkersChange, resetOvr, setMarkerOverlay, setOvr } from "../triggers/markers";
 import { BAKED_TUNING, TUNING, exportTuningJson, hasOwnerOverride, onTuningChange, resetOwnerTuning, saveOwnerTuning } from "./voiceTune";
 
 /* Hidden owner voice tuning inside the game's Settings. Shown only after the existing Owner PIN check
@@ -17,10 +18,14 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
   const [all, setAll] = useState(false);
   const [exported, setExported] = useState("");
   const [note, setNote] = useState("");
+  const [mid, setMid] = useState("");
+  const [, bump] = useState(0);
   useEffect(() => {
     fetch("/api/session", { credentials: "include" }).then((r) => r.json()).then((j: { role?: string }) => setOwner(j.role === "owner")).catch(() => setOwner(false));
-    return onTuningChange(() => setD(draftOf()));
+    const u1 = onTuningChange(() => setD(draftOf())), u2 = onMarkersChange(() => bump((n: number) => n + 1));
+    return () => { u1(); u2(); };
   }, []);
+  useEffect(() => { markersOwnerOk(owner === true); }, [owner]);
   const login = async (): Promise<void> => {
     setErr("");
     try {
@@ -71,6 +76,35 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
             <button type="button" data-testid="owner-tune-export" onClick={() => { const s = exportTuningJson(); setExported(s); void navigator.clipboard?.writeText(s).then(() => setNote("Export copied.")).catch(() => setNote("Copy the export below.")); }} style={{ ...small, borderColor: accent, color: accent }}>Export</button>
           </div>
           {exported && <textarea data-testid="owner-tune-export-text" readOnly value={exported} onFocus={(e: { target: { select: () => void } }) => e.target.select()} style={{ width: "100%", boxSizing: "border-box", marginTop: 6, minHeight: 64, fontSize: 10, background: "#0b0f1c", color: "#f5f7fa", border: "1px solid #2a3245", borderRadius: 8 }} />}
+          <div data-testid="owner-markers" style={{ marginTop: 8, borderTop: "1px dashed #2a3245", paddingTop: 6 }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11, fontWeight: 800 }}>
+              <input data-testid="owner-markers-show" type="checkbox" checked={markerOverlayOn()} onChange={(e: { target: { checked: boolean } }) => setMarkerOverlay(e.target.checked)} style={{ width: 20, height: 20, accentColor: accent }} />
+              Show trigger markers (dots + labels)
+            </label>
+            {(() => {
+              const list = levelMarkers(level).markers.filter((m) => m.kind !== "engine");
+              const cur = list.find((m) => m.id === mid) || list[0];
+              if (!cur) return null;
+              const e = effective(cur), o = getOvr(cur.id);
+              return (
+                <div style={{ marginTop: 6 }}>
+                  <select data-testid="owner-marker-pick" value={cur.id} onChange={(ev: { target: { value: string } }) => setMid(ev.target.value)} style={{ width: "100%", minHeight: 32, background: "#10141c", color: "#fff", border: "1px solid #4a5263", borderRadius: 8, fontSize: 11 }}>
+                    {list.map((m) => <option key={m.id} value={m.id}>{m.id} — {m.label}</option>)}
+                  </select>
+                  {slider("owner-marker-dy", "Move along the street (px)", e.dy, -300, 300, 5, "", (v) => setOvr(cur.id, { dy: v }))}
+                  {slider("owner-marker-lead", "Fire this early (px before the sprite)", e.lead, 0, 300, 5, "", (v) => setOvr(cur.id, { lead: v }))}
+                  <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 11, fontWeight: 800 }}>
+                    <input data-testid="owner-marker-enabled" type="checkbox" checked={o.enabled ?? cur.enabled} onChange={(ev: { target: { checked: boolean } }) => setOvr(cur.id, { enabled: ev.target.checked })} style={{ width: 20, height: 20, accentColor: accent }} /> Marker on
+                  </label>
+                </div>
+              );
+            })()}
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              <button type="button" data-testid="owner-markers-reset" onClick={() => { resetOvr(); setNote("Markers back to the data files."); }} style={small}>Reset markers{hasOvr() ? " •" : ""}</button>
+              <button type="button" data-testid="owner-markers-export" onClick={() => { const s2 = exportMarkersJson(); setExported(s2); void navigator.clipboard?.writeText(s2).then(() => setNote("Marker export copied.")).catch(() => setNote("Copy the export below.")); }} style={{ ...small, borderColor: accent, color: accent }}>Export markers</button>
+            </div>
+            <div style={{ fontSize: 9, opacity: 0.7, marginTop: 4 }}>Markers are invisible to players. Nudges are saved on this phone only; lock them in for everyone with tune_markers.mjs.</div>
+          </div>
           {note && <div data-testid="owner-tune-note" style={{ fontSize: 10, marginTop: 4, color: accent }}>{note}</div>}
           <div style={{ display: "none" }}>{BAKED_TUNING.gaps.length}</div>
         </div>

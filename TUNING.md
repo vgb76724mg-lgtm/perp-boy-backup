@@ -50,3 +50,17 @@ In the game's Settings, unlock with the existing Owner PIN. Sliders: gap for the
 
 ## Hard voice rules (never changed by tuning)
 Every voice line plays in full: never shortened, trimmed, faded or cut. Normally one voice at a time over the crowd bed. Only a rare deliberate comic overlap (about 1 in 8, never back-to-back, max 2 voices), and both lines play in full. Sound effects never cut voices.
+
+## Hidden trigger markers (Gavin, 14 Dec: "Perp triggers the sprites' voice lines as he progresses")
+Invisible markers sit under the level visuals, one data file per level: `src/triggers/data/L1.json … L10.json` (L1–5 = Mk 1, L6–10 = Paris). Players never see them.
+- **pass**: bound to a sprite kind (Karen, Tinfoil, waiter, peddler, gendarme, …). When Perp rides past that sprite the sprite speaks (once per pass, per level run). This replaces the old hidden near-miss trigger.
+- **point**: a fixed spot (e.g. the Paris level-start boss call).
+- **sfx**: plays one SFX name from the SFX pool (never cuts a voice). **loop**: fades a sound loop in, holds, fades out ("crowd swell"), always ducked under any voice. Ships off (one example each: `L1-example-sfx`, `L6-example-swell`).
+- **engine**: reference only (grey in the overlay). The engine already fires these on sprite position (Karen's approach shout, Tinfoil cue, old fellas, the 12/21 stinger).
+- Fields: `y` (street position), `x`, `lead` (fire this many px early), `reach` (how close sideways Perp must be), `enabled`, `ch` + `clip` (voice), `extra` (counts against the level's `lpmCap`).
+- Rules never bypassed: every line goes through the voice queue and plays in full; per-level gaps and cooldowns still apply; rare comic overlap (about 1 in 8, max 2 voices, never back to back); `lpmCap` per level (lines started in the last 60 s) stops markers raising the rate; the stinger deck and ducking are untouched.
+- Owner view: Settings > Owner PIN > "Show trigger markers" draws coloured dots + labels over the game (green pass, cyan point, orange sfx, violet loop, grey engine, red = off, hollow ring = already fired). Also works on `?dev=1`. Pick a marker to move it along the street (dy), fire it earlier (lead) or switch it off. Nudges are saved on that phone only.
+- To lock nudges in for everyone: owner panel > "Export markers", then `node tune_markers.mjs export.json` (add `--dry` to preview, `--list` to list all markers), then rebuild.
+
+## Like the post button
+The unlock screen has "❤️ LIKE THE POST" under the Follow button. It opens `https://x.com/intent/like?tweet_id=ID`. The ID comes from one place: `PINNED_TWEET_ID` in `src/config.ts` (or, if empty, the digits in the pinned post URL set in /host). Until one is set it uses `PINNED_TWEET_ID_PLACEHOLDER`. It cannot auto-like or verify, so nothing is gated on it. It is not on share cards, previews or the landing page.

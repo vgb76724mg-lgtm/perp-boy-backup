@@ -1,4 +1,6 @@
 import { chatterMul, levelGap, overlapChance, overlapMinLinesBetween } from "./voiceTune";
+import { effective, levelMarkers, stopMarkerLoop } from "../triggers/markers";
+import type { EffMarker, LevelMarkers } from "../triggers/markers";
 /* =====================================================================
    VOICE DIRECTOR (shared by Mk 1 L1-5 and Paris L6-10). "Fishing bait" voice lines:
    - every engine voice queue (old guys, Karens, Tinfoil, French cast, Bo, Gav...) only REQUESTS a line here;
@@ -11,7 +13,7 @@ import { chatterMul, levelGap, overlapChance, overlapMinLinesBetween } from "./v
    ===================================================================== */
 
 export type Prio = 0 | 1 | 2; // 0 crowd / ambient, 1 street character, 2 boss / story
-export type Trigger = "proximity" | "nearmiss" | "crash" | "paper" | "boss" | "story" | "fart" | "levelstart" | "levelclear" | "chain" | "score";
+export type Trigger = "proximity" | "nearmiss" | "crash" | "paper" | "boss" | "story" | "fart" | "levelstart" | "levelclear" | "chain" | "score" | "marker";
 export type World = "mk1" | "paris";
 
 export interface CharDef { clips: number[]; prio: Prio; cd: number; shuffle: boolean; label: string }
@@ -123,6 +125,10 @@ export class VoiceDirector {
   sinceOv = 99; ovPlan: { at: number; endAt: number; ch: string; clip: number } | null = null; ovActive = false;
   lvl = 0; len = 2500; bigUsed = 0; lastBigPy = -1e9;
   prevLives = -1; prevDel = -1; started = false; passed = new WeakSet<object>();
+  /* hidden trigger markers (src/triggers): per-level data, fired ids, bound live sprites, recent line starts (for the lpm cap) */
+  mk: LevelMarkers = { level: 0, lpmCap: 7, markers: [] }; mkFired = new Set<string>(); mkHz = new Map<string, unknown>(); starts: number[] = [];
+  /** UI hook for sfx / loop markers */
+  fx: ((m: EffMarker) => void) | null = null;
   constructor(w: World, files: string[]) {
     this.w = w; this.files = files;
     this.cast = w === "mk1" ? MK1_CAST : PARIS_CAST;
@@ -133,6 +139,7 @@ export class VoiceDirector {
   level(lvl: number, len: number): void {
     this.lvl = lvl; this.len = Math.max(400, len); this.bigUsed = 0; this.lastBigPy = -1e9; this.heard.clear();
     this.pending = []; this.ovPlan = null; this.prevLives = -1; this.prevDel = -1; this.started = false; this.passed = new WeakSet<object>();
+    this.mk = levelMarkers(lvl); this.mkFired.clear(); this.mkHz.clear(); this.starts = []; stopMarkerLoop();
   }
   /** owner per-level gap x player chatter multiplier, read live so a Settings change applies straight away */
   get lvlGap(): number { const gi = w2i(this.w, this.lvl); return levelGap(this.w === "mk1" ? gi + 1 : gi + 6) * chatterMul(); }
@@ -201,7 +208,7 @@ export class VoiceDirector {
   }
   /** the overlap line really started on lane 2 */
   overlapStarted(r: VReq, now: number): void {
-    this.ovActive = true; this.sinceOv = 0; this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch);
+    this.ovActive = true; this.sinceOv = 0; this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch); this.starts.push(now);
     const L: VLog = { ov: true, t: Math.round(now), w: this.w, lvl: this.lvl, ch: r.ch, clip: r.clip, file: this.files[r.clip] || "?", trig: r.trig, prio: r.prio };
     const win = window as unknown as { __pbVoiceLog?: VLog[] };
     (win.__pbVoiceLog = win.__pbVoiceLog || []).push(L);
@@ -251,6 +258,36 @@ export class VoiceDirector {
   quiet(now: number): boolean { return !this.busy && this.pending.length === 0 && (now - this.lastEnd) / 1000 >= DIRECTOR.BREATH_S; }
   clear(): void { this.pending = []; }
 
+  /** hidden trigger markers: pass = rides past a bound sprite (replaces the old near-miss trigger), point = fixed spot, sfx / loop = sound hooks. Each fires once per pass. */
+  runMarkers(g: GLike, now: number): void {
+    const recent = (): number => { const cut = now - 60000; while (this.starts.length && this.starts[0] < cut) this.starts.shift(); return this.starts.length; };
+    const log = (m: EffMarker, py: number): void => { const w = window as unknown as { __pbMarkerLog?: Array<{ t: number; id: string; py: number; lvl: number }> }; (w.__pbMarkerLog = w.__pbMarkerLog || []).push({ t: Math.round(now), id: m.id, py: Math.round(py), lvl: this.lvl }); };
+    for (const m0 of this.mk.markers) {
+      if (m0.kind === "engine" || this.mkFired.has(m0.id)) continue;
+      const m = effective(m0); if (!m.enabled) continue;
+      if (m.kind === "pass") {
+        if (!m.bind || !m.ch || !this.pools[m.ch]) continue;
+        let h = this.mkHz.get(m.id) as Ent | undefined;
+        if (!h) { let bd = 8; for (const e of g.hz as unknown as Array<Ent & { y0?: number; x0?: number }>) { if (e.kind !== m.bind) continue; const d = Math.abs((e.y0 ?? e.y) - m0.y) + Math.abs((e.x0 ?? e.x) - (m0.x ?? e.x)) * 0.1; if (d < bd) { bd = d; h = e; } } if (h) this.mkHz.set(m.id, h); }
+        if (!h) continue;
+        const ahead = h.y + m.dy - g.py;
+        if (ahead < m.lead && ahead > -24) {
+          this.mkFired.add(m.id);
+          if (Math.abs(h.x + m.dx - g.px) < m.reach && (!m.extra || recent() < this.mk.lpmCap)) { this.request({ ch: m.ch, clip: m.clip ?? this.pools[m.ch][0], trig: "marker", now }); log(m, g.py); }
+        } else if (ahead <= -24) this.mkFired.add(m.id);
+      } else if (m.kind === "point") {
+        if (g.py < m.y + m.dy - m.lead) continue;
+        this.mkFired.add(m.id);
+        if (g.py > m.y + m.dy + 400) continue; // a respawn / jump far past it: skip
+        if (m.ch && m.clip !== undefined && (!m.extra || recent() < this.mk.lpmCap)) { this.request({ ch: m.ch === "boss" ? (this.byClip.get(m.clip) || m.ch) : m.ch, clip: m.clip, trig: m.onceAt === "start" ? "levelstart" : "marker", now }); log(m, g.py); }
+      } else if (m.kind === "sfx" || m.kind === "loop") {
+        if (g.py < m.y + m.dy - m.lead) continue;
+        this.mkFired.add(m.id);
+        if (g.py > m.y + m.dy + 400) continue;
+        if (this.fx) { this.fx(m); log(m, g.py); }
+      }
+    }
+  }
   /** the director's own per-character triggers: crash into them, near miss, paper delivered next to them, level start */
   scan(g: GLike, now: number): void {
     const kindMap = this.w === "mk1" ? MK1_KIND : PARIS_KIND;
@@ -267,18 +304,13 @@ export class VoiceDirector {
       for (const m of g.oldMen) pres.add(this.w === "paris" ? PARIS_MAN[m.kind % PARIS_MAN.length] : "oldbo");
       const wp = window as unknown as { __pbVoicePresent?: Record<number, string[]> };
       (wp.__pbVoicePresent = wp.__pbVoicePresent || {})[this.lvl] = [...pres];
-      // level start: Paris boss calls its street (titles alternate), Mk 1 keeps its original quiet start
-      if (this.w === "paris") this.request({ clip: this.lvl % 2 === 0 ? 21 : 20, trig: "levelstart", now });
+      // level start: Paris boss calls its street = the "Lx-start" point marker (src/triggers/data); Mk 1 keeps its original quiet start
     }
     if (this.prevLives >= 0 && g.lives < this.prevLives) { const ch = near(46); if (ch && this.pools[ch]) this.request({ ch, clip: this.pools[ch][0], trig: "crash", now }); }
     this.prevLives = g.lives;
     if (this.prevDel >= 0 && g.deliveries > this.prevDel) { const ch = near(80); if (ch && this.pools[ch] && ch !== "rabble") this.request({ ch, clip: this.pools[ch][0], trig: "paper", now }); }
     this.prevDel = g.deliveries;
-    for (const h of g.hz) {
-      const ch = kindMap[h.kind]; if (!ch || !this.pools[ch]) continue;
-      const ahead = h.y - g.py;
-      if (ahead < 0 && ahead > -24 && !this.passed.has(h)) { this.passed.add(h); if (Math.abs(h.x - g.px) < 20 && g.lives === this.prevLives) this.request({ ch, clip: this.pools[ch][0], trig: "nearmiss", now }); }
-    }
+    this.runMarkers(g, now);
   }
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import PerpBoy from "./world";
 import { claimPass, claimPublicDrop, readSession, reportLevelClear, sendTick, startPlay, stripPassFromUrl, unlockFollow } from "./api";
-import { outOfPlaysTweetUrl, followUrl, followShareTweetUrl } from "../share";
+import { outOfPlaysTweetUrl, followUrl, followShareTweetUrl, likeIntentUrl, likeTweetId } from "../share";
 import { loadBest } from "../game/engine";
 import LegalFooter from "../ui/LegalFooter";
 import type { GateReason } from "./api";
@@ -71,7 +71,7 @@ const GOLD = "#ffd166";
 const GOLD_DEEP = "#ffb703";
 
 /** FOLLOW · PLAY FREE!! Noir Gold arcade marquee shown to public-drop players who spent their free plays. */
-function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked, extra, xFirst = true }: { handle: string; freeMinutes: number; nextResetAt?: string; onUnlocked: () => void; extra?: ReactNode; xFirst?: boolean }) {
+function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked, extra, xFirst = true, pinnedPostUrl }: { pinnedPostUrl?: string; handle: string; freeMinutes: number; nextResetAt?: string; onUnlocked: () => void; extra?: ReactNode; xFirst?: boolean }) {
   const now = useNow(Boolean(nextResetAt));
   const [state, setState] = useState<"idle" | "verifying" | "done">("idle");
   const [fallback, setFallback] = useState(false);
@@ -147,6 +147,9 @@ function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked, extra, xF
                 {fallback && <button data-testid="follow-fallback" onClick={() => void unlock()} className="follow-green-a" style={greenBtn}>I FOLLOWED — UNLOCK 24 HOURS NOW!</button>}
               </>
             )}
+            {state === "idle" && (() => { const lk = likeTweetId(pinnedPostUrl); return (
+              <a data-testid="like-button" data-placeholder={lk.placeholder ? "true" : "false"} href={likeIntentUrl(lk.id)} target="_blank" rel="noopener noreferrer" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 52, padding: "0 12px", borderRadius: 14, fontWeight: 900, fontSize: 17, letterSpacing: "0.05em", textDecoration: "none", boxSizing: "border-box", color: "#ffd6e4", background: "linear-gradient(180deg, #5a1230, #3a0a20)", border: "2px solid #ff5c8a", fontFamily: "inherit" }}><span style={{ fontSize: "1.2em" }}>❤️</span><span style={{ whiteSpace: "nowrap" }}>LIKE THE POST</span></a>
+            ); })()}
             {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>{error}</div>}
             {xFirst && state === "idle" && extra}
             {nextResetAt && <div data-testid="reset-note" style={{ color: "#8a8068", fontSize: 10, letterSpacing: "0.04em", marginTop: 2, whiteSpace: "nowrap" }}>OR COME BACK IN {resetIn(nextResetAt, now)} FOR {freeMinutes} FRESH FREE MINUTES</div>}
@@ -231,7 +234,7 @@ export function PreviewApp() {
   }
   if (reason === "outofplays" && follow.publicDrop && follow.handle !== "") {
     const x = fromX();
-    return <FollowOverlay handle={follow.handle} freeMinutes={Math.round(freeTime.total / 60)} nextResetAt={nextResetAt} onUnlocked={unlocked24} xFirst={x} extra={<NotOnXDoor prominent={!x} onUnlocked={unlocked24} />} />;
+    return <FollowOverlay handle={follow.handle} freeMinutes={Math.round(freeTime.total / 60)} nextResetAt={nextResetAt} onUnlocked={unlocked24} xFirst={x} extra={<NotOnXDoor prominent={!x} onUnlocked={unlocked24} />} pinnedPostUrl={follow.pinnedPostUrl} />;
   }
   if (reason === "outofplays") return <OutOfPlays used={plays.max} max={plays.max} nextResetAt={nextResetAt} publicDrop={follow.publicDrop} />;
   if (reason === "locked") return <GateCard title="PRIVATE PREVIEW" body="This build is invite-only. Open the one-time link you were sent." />;
