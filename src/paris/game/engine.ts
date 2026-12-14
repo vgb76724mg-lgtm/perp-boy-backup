@@ -744,12 +744,24 @@ export function hzSprites(): Record<string, HTMLCanvasElement> {
 }
 /** Gavin rule: every in-game speech bubble is 1-3 short words max; this guard trims anything longer so a long line can never reach a bubble */
 export function cap3(s: string): string { const w = s.trim().split(/\s+/); return w.length <= 3 ? s : w.slice(0, 3).join(" "); }
+/* BUBBLE BUDGET (r3): hard cap per frame on speech-bubble VISUALS and name tags. Voice audio is never touched (frVoice/voice queue are separate).
+   Max 2 speech bubbles (Perp's own bubble counts as one of them and is always drawn) and max 3 name tags visible at once; extras never get either. */
+export const BUB_MAX_SPEECH = 2, BUB_MAX_TAGS = 3;
+let bubSpeech = 0, bubTags = 0, bubPerpRes = 0;
+export function bubbleBudgetReset(perpTalking: boolean): void { bubSpeech = 0; bubTags = 0; bubPerpRes = perpTalking ? 1 : 0; }
+function bubbleSlot(isPerp: boolean, tag: boolean): boolean {
+  if (!isPerp && bubSpeech >= BUB_MAX_SPEECH - bubPerpRes) return false;
+  if (tag && bubTags >= BUB_MAX_TAGS) return false;
+  bubSpeech += 1; if (tag) bubTags += 1;
+  return true;
+}
 export function bubble(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, fg: string): void {
   s = cap3(s);
   ctx.font = "bold 8px monospace";
   const w = Math.ceil(ctx.measureText(s).width) + 8;
   const bx = Math.round(x - w / 2), by = Math.round(y - 12);
   if (x < 18 || x > W - 18 || y < 22 || y > H - 62 || bx < 2 || bx + w > W - 2) return;
+  if (!bubbleSlot(false, false)) return; /* over the budget: skip the VISUAL only */
   ctx.fillStyle = "#111118"; ctx.fillRect(bx - 1, by - 1, w + 2, 13);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, by, w, 11);
   ctx.fillRect(Math.round(x) - 1, by + 11, 3, 3);
@@ -2437,6 +2449,7 @@ export function drawGround(ctx: CanvasRenderingContext2D, g: Game, cam: number):
 export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: Sprites, high: number, t: number, bv?: BoardView, ui?: TitleUi): void {
   ctx.imageSmoothingEnabled = false;
   setParis(g);
+  bubbleBudgetReset(!!(PARIS && PERP_SAY && PERP_SAY.until > g.time));
   if (PARIS) preloadParis();
   STONE = g.stage.stone || ["#efe2c0", "#d6c59c"];
   // day levels get daylight window panes; twilight / dusk levels get warm lit windows
@@ -3077,6 +3090,7 @@ export function frBubble(ctx: CanvasRenderingContext2D, s: string, x: number, y:
   const w = Math.ceil(ctx.measureText(s).width) + 10;
   const bx = Math.round(x - w / 2); const by = Math.round(y - 14);
   if (!bubbleOk(k || "perp", x, y, w, !!k)) return;
+  if (!bubbleSlot(k === "perp", !!k)) return; /* over the budget: skip the VISUAL only, the voice line still plays in full */
   ctx.fillStyle = "#111118"; ctx.fillRect(bx - 1, by - 1, w + 2, 14);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, by, w, 12);
   ctx.fillStyle = "#111118"; ctx.fillRect(Math.round(x) - 2, by + 12, 5, 3);
@@ -3882,6 +3896,7 @@ function miniBubble(ctx: CanvasRenderingContext2D, s: string, x: number, y: numb
   ctx.font = "bold 7px monospace";
   const w = Math.ceil(ctx.measureText(s).width) + 8;
   if (x < -4 || x > W + 4) return;
+  if (!bubbleSlot(false, false)) return;
   const bx = Math.round(x - w / 2), by = Math.round(y - 11);
   ctx.fillStyle = "#111118"; ctx.fillRect(bx - 1, by - 1, w + 2, 12);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, by, w, 10);
@@ -3930,8 +3945,15 @@ function crowdReact(ctx: CanvasRenderingContext2D, cx: number, cy: number, n: nu
 }
 /* -------- scenery: cutout patriot crowd (Monty Python rabble style) on the front-garden strip, growing L1 -> L5 -------- */
 const CROWD_N = [0, 2, 2, 3, 3, 4]; // flow retune 14 Dec: was [0, 2, 3, 5, 7, 9] (63 identical rabble figures on L10)
-const RAMP_WORDS = ["NON!", "GREVE!", "ZUT!", "BAH!", "ALLEZ!", "OI!", "MERDE!", "PFFT!", "SACRE BLEU!", "AUX BARRICADES!"];
+export const VAN_CLEAR = 150; /* r3: rabble spots within this many world-y of the van are dropped; other spots keep the full crowd */
+const RAMP_WORDS = ["NON!", "GREVE!", "ZUT!", "BAH!", "ALLEZ!", "OI!", "PFFT!", "SACRE BLEU!", "AUX BARRICADES!"];
 const WORD_EVERY = [0, 4.6, 3.6, 2.6, 2.0, 1.4];
+/* chant words are clamped fully inside the screen so "SACRE BLEU!" can never be clipped mid-word at the edge */
+function chantWord(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, col: string, size: number): void {
+  ctx.font = "bold " + size + "px monospace";
+  const hw = Math.ceil(ctx.measureText(s).width / 2) + 3;
+  popWord(ctx, s, Math.max(hw, Math.min(W - hw, x)), y, col, size);
+}
 function crowdSpots(g: Game): number[] { const out: number[] = []; for (let y = 250; y < g.length - 80; y += 330) out.push(y); return out; }
 function drawPatriotCrowd(ctx: CanvasRenderingContext2D, cam: number, x: number, y: number, t: number, now: number, L: number): void {
   const fr = frSprites();
@@ -3943,8 +3965,8 @@ function drawPatriotCrowd(ctx: CanvasRenderingContext2D, cam: number, x: number,
   drawPythonRabbleN(ctx, fr.rabbler, bx, by, t + y * 0.13, n, L);
   // overlay rowdy words, ramping up in frequency L1 -> L5
   const per = WORD_EVERY[L] || 4, k = Math.floor((t + y * 0.01) / per), ph = ((t + y * 0.01) / per) % 1;
-  if (ph < (L >= 4 ? 0.7 : 0.45)) popWord(ctx, RAMP_WORDS[(k + Math.floor(y)) % (L >= 3 ? RAMP_WORDS.length : 5)], bx + ((k % 3) - 1) * 10, by - 50 - ph * 6, L >= 4 ? "#ffd23f" : "#ffffff", L >= 4 ? 8 : 7);
-  if (L >= 4 && ((ph + 0.5) % 1) < 0.5) popWord(ctx, RAMP_WORDS[(k + 3) % RAMP_WORDS.length], bx - ((k % 3) - 1) * 12, by - 62, "#ff8a3a", 7);
+  if (ph < (L >= 4 ? 0.7 : 0.45)) chantWord(ctx, RAMP_WORDS[(k + Math.floor(y)) % (L >= 3 ? RAMP_WORDS.length : 5)], bx + ((k % 3) - 1) * 10, by - 50 - ph * 6, L >= 4 ? "#ffd23f" : "#ffffff", L >= 4 ? 8 : 7);
+  if (L >= 4 && ((ph + 0.5) % 1) < 0.5) chantWord(ctx, RAMP_WORDS[(k + 3) % RAMP_WORDS.length], bx - ((k % 3) - 1) * 12, by - 62, "#ff8a3a", 7);
   crowdReact(ctx, bx, by - 34, n, now, y);
   argBubble(ctx, bx, by - 70, now);
 }
@@ -4093,6 +4115,7 @@ export function drawRampageScenery(ctx: CanvasRenderingContext2D, g: Game, cam: 
   const bbq = g.stage.bbqY || [], petrol = g.stage.petrolY || [];
   for (const y of crowdSpots(g)) {
     if (!vis(y)) continue;
+    if (Math.abs(y - (VAN_Y[L] || -9999)) < VAN_CLEAR) continue; /* r3: no rabble copy parked on the green van forecourt */
     if (bbq.some((b: number) => Math.abs(b - y) < 120) || petrol.some((b: number) => Math.abs(b - y) < 80)) continue;
     const x = (Math.floor(y / 330) % 2 ? -30 : -36);
     add(x, y, () => drawPatriotCrowd(ctx, cam, x, y, t, g.time, L));

@@ -23,3 +23,20 @@ export function applyExtraKeep<T extends { kind: string; y: number }>(lvl: numbe
   }
   return list.filter((h: T) => out.has(h));
 }
+
+/* r3: THIN THE RABBLE ROUND THE GREEN VAN. Within VAN_ZONE world-y of the van, a street EXTRA kind that appears more than once keeps ONE copy
+   (the one nearest the van); the rest are dropped. No kind is ever removed from the level (every variety still spawns elsewhere), main cast and
+   obstacles that are not extras are untouched. Dogs are separate (pavementPup.ts) and are not touched. */
+export const VAN_Y_L: Record<number, number> = { 1: 1180, 2: 1560, 3: 860, 4: 1240, 5: 1180 }; /* mirrors VAN_Y in game/engine.ts */
+export const VAN_ZONE = 150;
+const VAN_THIN_KINDS = new Set<string>(["cone", "tracksuit", "pubmate", "bin", "goth", "skater", "trolley", "cop"]);
+export function thinNearVan<T extends { kind: string; y: number }>(lvl: number, list: T[]): T[] {
+  const vy = VAN_Y_L[lvl];
+  if (vy === undefined) return list;
+  const drop = new Set<T>();
+  for (const kind of VAN_THIN_KINDS) {
+    const of = list.filter((h: T) => h.kind === kind && Math.abs(h.y - vy) <= VAN_ZONE).sort((a: T, b: T) => Math.abs(a.y - vy) - Math.abs(b.y - vy));
+    for (let i = 1; i < of.length; i++) drop.add(of[i]);
+  }
+  return list.filter((h: T) => !drop.has(h));
+}

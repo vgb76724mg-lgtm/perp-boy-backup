@@ -1,6 +1,6 @@
 import type { StageConfig, HzSpawn, OldManSpawn, CarSpawn, StagePalette } from "../game/types";
 import { thinHz, thin } from "../game/settings";
-import { applyExtraKeep } from "./extras";
+import { applyExtraKeep, thinNearVan } from "./extras";
 
 /* PARIS PANIC v2: five escalating French levels (L1-L5) on the real Levels 1-5 engine.
    Base pace = Level 5 (55.8 / 44.6 / 99.0). Each level scales that by its pace factor; difficulty (EASY / HARD / DIFFICULT) then scales on top. */
@@ -218,7 +218,7 @@ function retune(st: StageConfig): StageConfig {
     hzs.push(hz(kind, x, spot[1]));
     if (OBJ_KINDS.has(kind)) nObj++;
   }
-  hzs = applyExtraKeep(L, hzs); /* after the filler, so the per-type caps in extras.ts are final */
+  hzs = thinNearVan(L, applyExtraKeep(L, hzs)); /* after the filler, so the per-type caps in extras.ts are final */
   hzs.sort((a: HzSpawn, b: HzSpawn) => a.y - b.y);
   let cars = st.cars.slice();
   const ck: Array<CarSpawn["kind"]> = ["sedan", "beetle", "roadster"];
