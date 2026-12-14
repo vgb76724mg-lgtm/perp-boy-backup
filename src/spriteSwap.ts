@@ -3,7 +3,7 @@
    Each swap is one line: set it to false (or "" for the gimps) and the old sprite is back.
    UK (L1-5) street people are still the old pixel sprites; the unfinished ones listed below get the approved caricature + dot-study walk rig. */
 
-import { GIMP, drawGimp } from "./npcs/gimpTester";
+import { GIMP, drawGimp, mixedLook } from "./npcs/gimpTester";
 import { drawCastWalk, travelFlip, preloadCast } from "./paris/game/engine";
 
 type Ctx = CanvasRenderingContext2D;
@@ -27,7 +27,7 @@ let preloaded = false;
 
 /** returns true when a replacement was drawn (caller then skips only the old sprite body) */
 export function swapSprite(ctx: Ctx, bx: number, by: number, h: H, t: number, cam: number): boolean {
-  if (SWAP_GIMPS && GIMP && (h.kind === "dopeyPink" || h.kind === "dopeyGreen")) { drawGimp(ctx, GIMP, bx, by, h, t); return true; }
+  if (SWAP_GIMPS && (h.kind === "dopeyPink" || h.kind === "dopeyGreen")) { drawGimp(ctx, GIMP || mixedLook(h), bx, by, h, t); return true; } // preview: mixed A/B/C at random; ?gimp=A|B|C forces one look
   const u = UK_CAST[h.kind];
   if (!u || !u.on) return false;
   if (!preloaded) { preloaded = true; preloadCast(); }

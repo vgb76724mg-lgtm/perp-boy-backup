@@ -5,6 +5,14 @@
    Visual only: hitboxes, movement and scoring untouched. Family-friendly, fully covered, no logos. */
 
 export type GimpLook = "" | "A" | "B" | "C";
+const LOOKS: GimpLook[] = ["A", "B", "C"];
+const MIXED: WeakMap<object, GimpLook> = new WeakMap<object, GimpLook>();
+/** preview default: each gimp gets a random look the first time it is drawn (once per spawn) */
+export function mixedLook(h: object): GimpLook {
+  let l = MIXED.get(h);
+  if (!l) { l = LOOKS[Math.floor(Math.random() * 3)]; MIXED.set(h, l); }
+  return l;
+}
 export const GIMP: GimpLook = (() => {
   try {
     const v = (new URLSearchParams(window.location.search).get("gimp") || "").toUpperCase();
