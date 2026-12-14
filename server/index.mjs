@@ -791,9 +791,6 @@ async function trackView(req) {
 
 const port = Number(process.env.PORT) || 8787;
 const server = createServer(async (req, res) => {
-  // PRIVATE 10-level preview: keep it out of search engines
-  res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
-  if ((req.url || "").split("?")[0] === "/robots.txt") { res.writeHead(200, { "content-type": "text/plain" }); res.end("User-agent: *\nDisallow: /\n"); return; }
   try {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     if (await handleShare(req, res, url, { dist, origin: publicOrigin(req), readBody })) return;
