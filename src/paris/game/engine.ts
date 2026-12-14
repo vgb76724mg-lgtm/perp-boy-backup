@@ -3091,7 +3091,7 @@ function copMode(g: Game, h: Hz): "hassle" | "friend" | "idle" {
 const COP_LINES: Record<string, string[]> = { hassle: ["MOVE ALONG!", "OI! GILETS!"], friend: ["ALL GOOD!", "BONJOUR, COMRADE!"], idle: ["ALL GOOD!", "BONJOUR!"] };
 interface FrTalk { lines: string[]; vo: number[]; badges: string[]; ring: string; perp?: [string, number]; col: string; }
 export const FR_TALK: Partial<Record<HzKind, FrTalk>> = {
-  cop: { lines: ["ALL GOOD!", "MOVE ALONG!"], vo: [], badges: ["gendarme"], ring: "#3a6cff", col: "#1a3aa8" },
+  cop: { lines: ["ALL GOOD!", "MOVE ALONG!"], vo: [4, 5], badges: ["gendarme"], ring: "#3a6cff", col: "#1a3aa8" },
   skater: { lines: ["HONK HONK! EXCUSEZ-MOI!", "CRAZY LEGS!"], vo: [7], badges: ["blader1", "blader3"], ring: "#ff9a1f", col: "#c85a00" },
   tracksuit: { lines: ["MIND ZE CONES!", "WOOF! WOOF!", "ZE COBBLES!"], vo: [], badges: ["rainbow1", "rainbow2", "rainbow3"], ring: "rainbow", perp: ["WHAT THE FLUFF?!", 17], col: "#b0108a" },
   goth: { lines: ["( . . . )", "( ! ! ! )"], vo: [], badges: ["mime"], ring: "#ffffff", col: "#333333" },
@@ -3181,7 +3181,7 @@ export function frTalkCheck(g: Game, h: Hz, ahead: number): void {
   const i = Math.floor(h.y0 / 7) % lines.length;
   const bi = Math.floor(h.y0 / 11) % tk.badges.length;
   SAY.set(h, { text: lines[i], until: g.time + 2.8, k: tk.badges[bi], ring: tk.ring, col: tk.col });
-  if (tk.vo.length > 0 && h.kind !== "cop") { let v = h.kind === "antifaWall" ? tk.vo[(voRR++) % tk.vo.length] : tk.vo[i % tk.vo.length];
+  if (tk.vo.length > 0) { /* gendarme now speaks too (paris_3A/3B were never referenced) */ let v = h.kind === "antifaWall" ? tk.vo[(voRR++) % tk.vo.length] : tk.vo[i % tk.vo.length];
   if (h.kind === "antifaWall" && voRR % 3 === 0) v = 46; // rabble heckle: "You silly pig-dog!" every 3rd rabble shout
   if (!(h.kind === "antifaWall" && messiahCue(g, h))) frVoice(g, v); }
   if (tk.perp) { const pp = tk.perp; window.setTimeout(() => perpSay(g, pp[0], pp[1]), 900); }

@@ -6,6 +6,7 @@ import { shareTweetUrl, followShareTweetUrl } from "../share";
 import { loadStats, recordFinish, recordPlay } from "../stats";
 import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
+import { VoiceDirector, parisTrig as dirTrig } from "../../audio/director";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX, SMELL_FISH_INDEX, MACKEREL_SHOUT_INDEXES, SMELL_FISH_DELAY_MS, SMELL_FISH_COOLDOWN_MS, PARIS_VO_SPACING_MS } from "../audio/catalog";
 /** Public build: the title is a clean arcade start (L1 -> L5 -> Bonus -> Victory). ?dev=1 brings back the quick-test level buttons + Bonus test. */
 const DEV = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("dev") === "1";
@@ -231,6 +232,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const voiceGainRef = useRef<GainNode | null>(null);
   const voiceSrcRef = useRef<Map<HTMLAudioElement, MediaElementAudioSourceNode>>(new Map());
   const voicePendingRef = useRef<{ idx: number; t: number; vol: number }[]>([]);
+  const directorRef = useRef<VoiceDirector>(null as unknown as VoiceDirector);
+  if (!directorRef.current) directorRef.current = new VoiceDirector("paris", VOICE_CLIPS.map((c) => c.src.split("/").pop() || ""));
+  const dirGameRef = useRef<unknown>(null);
   const voiceHpRef = useRef<BiquadFilterNode | null>(null);
   const sfxDipRef = useRef<GainNode | null>(null);
   const voiceLastClipRef = useRef<number>(-1);
@@ -568,6 +572,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       voiceCurRef.current = null;
       voiceActiveRef.current = false;
       voiceEndRef.current = performance.now();
+      directorRef.current.ended(performance.now());
       duckTo(1, DUCK_OUT_S);
       if (PARIS && gameRef.current) voiceEnded(gameRef.current, idx);
       // Mackerel gag: ~1.0 s after Monsieur Mackerel shouts his name, "Er... smell fish?" (once per shout, cooldown so it never spams)
@@ -601,7 +606,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       duckTo(MIX_DUCK, DUCK_IN_S);
       const pr = el.play();
       if (pr && typeof pr.catch === "function") pr.catch(finish);
-      window.setTimeout(finish, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500);
+      window.setTimeout(() => { if (voiceTokenRef.current === token && voiceActiveRef.current) { try { el.pause(); } catch { /* element gone */ } } finish(); }, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500); // safety net: a stalled clip is stopped before the next voice, so two voices never overlap
       return true;
     } catch {
       finish();
@@ -982,39 +987,31 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (ph === "playing") {
         const ev = update(g, inputRef.current, dt, sfx);
         if (g.voiceQ.length > 0) { const vq = g.voiceQ; g.voiceQ = []; for (const n of vq) onManEnter(n); }
-        // Mk 1 pacing gate (Paris): one line at a time, >= PARIS_VO_SPACING_MS start-to-start, stale shouts dropped after 1.5 s
-        const pGate = !PARIS || performance.now() - voiceStartRef.current >= PARIS_VO_SPACING_MS;
-        if (PARIS) { if (g.shoutQ.length === 0) shoutSinceRef.current = 0; else if (shoutSinceRef.current === 0) shoutSinceRef.current = performance.now(); else if (performance.now() - shoutSinceRef.current > 1500) { g.shoutQ = []; shoutSinceRef.current = 0; } pruneFella(g); }
-        if (pGate) takeShout(g, voiceActiveRef.current, (soundRef.current && sfxRef.current), (clip, vol) => playVoice(clip, 1, vol));
-        else if (g.shoutQ.length > 1) g.shoutQ = [g.shoutQ[g.shoutQ.length - 1]];
-        if (g.shoutQ.length === 0 && g.foilQ.length > 0) {
-          if (!(soundRef.current && sfxRef.current)) g.foilQ.shift();
-          else if (!voiceActiveRef.current) {
-            const cue = g.foilQ[0];
-            const idx = cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX;
-            if (playVoice(idx, 1, 1)) g.foilQ.shift();
+        // VOICE DIRECTOR: every engine queue only REQUESTS a line; the director alone decides who speaks (gap, cooldowns, bags, priority, bait budget)
+        {
+          const D = directorRef.current; const tn = performance.now();
+          if (dirGameRef.current !== g) { dirGameRef.current = g; D.level((g.stage.lvl ?? 1) + 5, g.length); }
+          const canSay = !!(soundRef.current && sfxRef.current);
+          for (const pv of voicePendingRef.current) D.request({ clip: pv.idx, vol: pv.vol, trig: "proximity", now: tn, forced: true });
+          voicePendingRef.current = [];
+          if (g.shoutQ.length > 0) takeShout(g, false, true, (clip: number, vol: number) => { D.request({ clip, vol, trig: "proximity", now: tn }); return true; }); // Karen take comes from the director bag (no repeats)
+          while (g.foilQ.length > 0) { const cue = g.foilQ.shift(); D.request({ clip: cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX, trig: "proximity", now: tn, forced: true }); }
+          if (g.fellaQ.length > 0) { const fq = g.fellaQ; g.fellaQ = []; for (const mi of fq) D.request({ clip: mi, vol: PARIS ? boVolFor(mi) : 1, trig: dirTrig(mi), now: tn }); }
+          if (smellFishDueRef.current > 0 && tn >= smellFishDueRef.current) { smellFishDueRef.current = 0; smellFishLastRef.current = tn; D.request({ clip: SMELL_FISH_INDEX, trig: "chain", now: tn, forced: true }); (window as unknown as { __pbSmellFishAt?: number }).__pbSmellFishAt = tn; }
+          D.scan(g as unknown as Parameters<typeof D.scan>[0], tn);
+          if (D.wantsPreempt(tn) && voiceActiveRef.current && !stingerActiveRef.current) { // a boss / story line cuts a crowd heckle
+            voiceTokenRef.current += 1; voiceActiveRef.current = false;
+            const ce = voiceCurRef.current; voiceCurRef.current = null;
+            if (ce) { try { ce.pause(); ce.currentTime = 0; } catch { /* element gone */ } }
+            voiceEndRef.current = tn - VOICE_GAP_MS; D.ended(tn - 1000);
+          }
+          if (!canSay) D.clear();
+          else {
+            const nx = D.next(tn, g.py, voiceActiveRef.current || stingerActiveRef.current);
+            if (nx) { if (playVoice(nx.clip, nx.ch === "oldbo" ? VOICE_RATE : 1, nx.vol)) D.started_(nx, tn, g.py); else if (PARIS) { voiceStarted(g, nx.clip); voiceEnded(g, nx.clip); } }
           }
         }
-        if (smellFishDueRef.current > 0 && performance.now() >= smellFishDueRef.current) {
-          const late = performance.now() - smellFishDueRef.current;
-          if (!(soundRef.current && sfxRef.current) || late > 2500) smellFishDueRef.current = 0;
-          else if (!voiceActiveRef.current && playVoice(SMELL_FISH_INDEX, 1, 1)) { smellFishDueRef.current = 0; smellFishLastRef.current = performance.now(); (window as unknown as { __pbSmellFishAt?: number }).__pbSmellFishAt = performance.now(); }
-        }
-        // Bo approach cue priority: if Bo is waiting and only minor ambient chatter is playing, cut that chatter so Bo speaks as Perp closes in
-        const boNext = PARIS && g.fellaQ.length > 0 && boApproachNext(g);
-        if (boNext && voiceActiveRef.current && boMayInterrupt(voiceLastClipRef.current) && performance.now() - voiceStartRef.current > 700) {
-          voiceTokenRef.current += 1; voiceActiveRef.current = false;
-          const ce = voiceCurRef.current; voiceCurRef.current = null;
-          if (ce) { try { ce.pause(); ce.currentTime = 0; } catch { /* element gone */ } }
-          voiceEndRef.current = performance.now() - VOICE_GAP_MS;
-        }
-        const boGate = boNext && !voiceActiveRef.current && performance.now() - voiceEndRef.current >= 250;
-        if (smellFishDueRef.current === 0 && (g.shoutQ.length === 0 || boNext) && g.foilQ.length === 0 && g.fellaQ.length > 0 && (pGate || boGate) && !voiceActiveRef.current && (performance.now() - voiceEndRef.current >= VOICE_GAP_MS || boGate)) {
-          if (!(soundRef.current && sfxRef.current)) { const mi = g.fellaQ.shift(); voiceEndRef.current = performance.now(); if (PARIS && mi !== undefined) { voiceStarted(g, mi); voiceEnded(g, mi); } }
-          else if (playVoice(g.fellaQ[0], 1, PARIS ? boVolFor(g.fellaQ[0]) : 1)) g.fellaQ.shift();
-        }
-        pumpVoice();
-        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length && !voiceActiveRef.current && voicePendingRef.current.length === 0 && g.foilQ.length === 0 && g.shoutQ.length === 0 && g.fellaQ.length === 0) {
+        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length && !voiceActiveRef.current && directorRef.current.quiet(performance.now())) {
           const sroot = stingerRootRef.current;
           const sel = sroot ? (sroot.querySelector("audio") as HTMLAudioElement | null) : null;
           if (sel && (soundRef.current && sfxRef.current)) {
@@ -1034,12 +1031,14 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               sel.currentTime = 0;
               stingerActiveRef.current = true;
               voiceActiveRef.current = true;
+              directorRef.current.external(performance.now(), true);
               duckTo(MIX_DUCK, DUCK_IN_S);
               const done = (): void => {
                 if (!stingerActiveRef.current) return;
                 stingerActiveRef.current = false;
                 voiceActiveRef.current = false;
                 voiceEndRef.current = performance.now();
+                directorRef.current.external(performance.now(), false);
                 duckTo(1, DUCK_OUT_S);
               };
               sel.onended = done;

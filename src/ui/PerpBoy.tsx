@@ -6,6 +6,7 @@ import { shareTweetUrl, followShareTweetUrl } from "../share";
 import { loadStats, recordFinish, recordPlay } from "../stats";
 import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
+import { VoiceDirector } from "../audio/director";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX } from "../audio/catalog";
 import LegalFooter from "./LegalFooter";
 import {
@@ -235,6 +236,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const voiceGainRef = useRef<GainNode | null>(null);
   const voiceSrcRef = useRef<Map<HTMLAudioElement, MediaElementAudioSourceNode>>(new Map());
   const voicePendingRef = useRef<{ idx: number; t: number; vol: number }[]>([]);
+  const directorRef = useRef<VoiceDirector>(null as unknown as VoiceDirector);
+  if (!directorRef.current) directorRef.current = new VoiceDirector("mk1", VOICE_CLIPS.map((c) => c.src.split("/").pop() || ""));
+  const dirGameRef = useRef<unknown>(null);
   const voiceHpRef = useRef<BiquadFilterNode | null>(null);
   const sfxDipRef = useRef<GainNode | null>(null);
   const voiceLastClipRef = useRef<number>(-1);
@@ -554,6 +558,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       voiceCurRef.current = null;
       voiceActiveRef.current = false;
       voiceEndRef.current = performance.now();
+      directorRef.current.ended(performance.now());
       duckTo(1, DUCK_OUT_S);
     };
     try {
@@ -582,7 +587,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       duckTo(MIX_DUCK, DUCK_IN_S);
       const pr = el.play();
       if (pr && typeof pr.catch === "function") pr.catch(finish);
-      window.setTimeout(finish, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500);
+      window.setTimeout(() => { if (voiceTokenRef.current === token && voiceActiveRef.current) { try { el.pause(); } catch { /* element gone */ } } finish(); }, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500); // safety net: a stalled clip is stopped before the next voice, so two voices never overlap
       return true;
     } catch {
       finish();
@@ -904,21 +909,23 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (ph === "playing") {
         const ev = update(g, inputRef.current, dt, sfx);
         if (g.voiceQ.length > 0) { const vq = g.voiceQ; g.voiceQ = []; for (const n of vq) onManEnter(n); }
-        takeShout(g, voiceActiveRef.current, soundRef.current, (clip, vol) => playVoice(clip, 1, vol));
-        if (g.shoutQ.length === 0 && g.foilQ.length > 0) {
-          if (!soundRef.current) g.foilQ.shift();
-          else if (!voiceActiveRef.current) {
-            const cue = g.foilQ[0];
-            const idx = cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX;
-            if (playVoice(idx, 1, 1)) g.foilQ.shift();
+        // VOICE DIRECTOR (shared with Paris): engine queues only REQUEST lines; the director decides who speaks
+        {
+          const D = directorRef.current; const tn = performance.now();
+          if (dirGameRef.current !== g) { dirGameRef.current = g; D.level(g.stage.id, g.length); }
+          for (const pv of voicePendingRef.current) D.request({ clip: pv.idx, vol: pv.vol, trig: "proximity", now: tn, forced: true });
+          voicePendingRef.current = [];
+          if (g.shoutQ.length > 0) takeShout(g, false, true, (clip: number, vol: number) => { D.request({ clip, vol, trig: "proximity", now: tn }); return true; }); // Karen take comes from the director bag (no repeats)
+          while (g.foilQ.length > 0) { const cue = g.foilQ.shift(); D.request({ clip: cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX, trig: "proximity", now: tn, forced: true }); }
+          if (g.fellaQ.length > 0) { const fq = g.fellaQ; g.fellaQ = []; for (const mi of fq) D.request({ clip: mi, trig: "story", now: tn }); }
+          D.scan(g as unknown as Parameters<typeof D.scan>[0], tn);
+          if (!soundRef.current) D.clear();
+          else {
+            const nx = D.next(tn, g.py, voiceActiveRef.current || stingerActiveRef.current);
+            if (nx && playVoice(nx.clip, nx.ch === "oldbo" ? VOICE_RATE : 1, nx.vol)) D.started_(nx, tn, g.py);
           }
         }
-        if (g.shoutQ.length === 0 && g.foilQ.length === 0 && g.fellaQ.length > 0 && !voiceActiveRef.current && performance.now() - voiceEndRef.current >= VOICE_GAP_MS) {
-          if (!soundRef.current) { g.fellaQ.shift(); voiceEndRef.current = performance.now(); }
-          else if (playVoice(g.fellaQ[0], 1, 1)) g.fellaQ.shift();
-        }
-        pumpVoice();
-        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length && !voiceActiveRef.current && voicePendingRef.current.length === 0 && g.foilQ.length === 0 && g.shoutQ.length === 0 && g.fellaQ.length === 0) {
+        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length && !voiceActiveRef.current && directorRef.current.quiet(performance.now())) {
           const sroot = stingerRootRef.current;
           const sel = sroot ? (sroot.querySelector("audio") as HTMLAudioElement | null) : null;
           if (sel && soundRef.current) {
@@ -938,12 +945,14 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               sel.currentTime = 0;
               stingerActiveRef.current = true;
               voiceActiveRef.current = true;
+              directorRef.current.external(performance.now(), true);
               duckTo(MIX_DUCK, DUCK_IN_S);
               const done = (): void => {
                 if (!stingerActiveRef.current) return;
                 stingerActiveRef.current = false;
                 voiceActiveRef.current = false;
                 voiceEndRef.current = performance.now();
+                directorRef.current.external(performance.now(), false);
                 duckTo(1, DUCK_OUT_S);
               };
               sel.onended = done;
