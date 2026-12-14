@@ -4,6 +4,7 @@ import { effective, exportMarkersJson, getOvr, hasOvr, levelMarkers, markerOverl
 import { getOwnerFiller, onFillerChange, resetOwnerFiller, setOwnerFiller } from "./filler";
 import { onSafeModeChange, safeModeOn, setSafeMode, promoOn, setPromoOn } from "../safeMode";
 import type { PromoKey } from "../safeMode";
+import { BO_CHATTER_MAX, BO_CHATTER_MIN, boChatterCustom, boChatterS, boDefaultS, onBoChatterChange, setBoChatter } from "./director";
 import { BAKED_TUNING, TUNING, exportTuningJson, hasOwnerOverride, onTuningChange, resetOwnerTuning, saveOwnerTuning } from "./voiceTune";
 
 /* Hidden owner voice tuning inside the game's Settings. Shown only after the existing Owner PIN check
@@ -25,8 +26,9 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
   const [, bump] = useState(0);
   useEffect(() => {
     fetch("/api/session", { credentials: "include" }).then((r) => r.json()).then((j: { role?: string }) => setOwner(j.role === "owner")).catch(() => setOwner(false));
+    const u0 = onBoChatterChange(() => bump((n: number) => n + 1));
     const u1 = onTuningChange(() => setD(draftOf())), u3 = onFillerChange(() => bump((n: number) => n + 1)); const u4 = onSafeModeChange(() => bump((n: number) => n + 1)); const u2 = onMarkersChange(() => bump((n: number) => n + 1));
-    return () => { u1(); u2(); u3(); u4(); };
+    return () => { u0(); u1(); u2(); u3(); u4(); };
   }, []);
   useEffect(() => { markersOwnerOk(owner === true); }, [owner]);
   const login = async (): Promise<void> => {
@@ -69,6 +71,8 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
           </div>
           {slider("owner-gap", all ? "Min gap between lines, all levels" : "Min gap between lines, Level " + level, all ? d.gaps[li] : d.gaps[li], 0, 30, 0.5, " s", (v) => { const g = d.gaps.slice(); if (all) g.fill(v); else g[li] = v; commit({ ...d, gaps: g }); })}
           {all && <div style={{ fontSize: 9, opacity: 0.7, marginBottom: 6 }}>All: {d.gaps.map((g, i) => "L" + (i + 1) + " " + g).join(" · ")}</div>}
+          {slider("owner-bo-chatter", (all ? "Bo chatter: min gap between Bo lines, all levels" : "Bo chatter: min gap between Bo lines, Level " + level) + (boChatterCustom() ? " (custom)" : ""), boChatterS(level), BO_CHATTER_MIN, BO_CHATTER_MAX, 1, " s", (v) => setBoChatter(all ? 0 : level, v))}
+          <div style={{ fontSize: 9, opacity: 0.7, marginBottom: 6 }}>Default {boDefaultS(level)} s on this level (hook + final levels 15 s, middle levels 45 s). Bo lines still play in full and rotate. <button type="button" data-testid="owner-bo-chatter-reset" onClick={() => setBoChatter(all ? 0 : level, null)} style={{ ...small, minHeight: 22, fontSize: 9 }}>Bo default</button></div>
           {slider("owner-overlap", "Comic overlap chance (max 0.125)", d.overlapChance, 0, 0.125, 0.005, "", (v) => commit({ ...d, overlapChance: v }))}
           {slider("owner-voice", "Voice gain", d.voiceGainDb, -6, 6, 0.5, " dB", (v) => commit({ ...d, voiceGainDb: v }))}
           {slider("owner-duck", "Music duck under voices", d.musicDuckDb, -20, 0, 0.5, " dB", (v) => commit({ ...d, musicDuckDb: v }))}

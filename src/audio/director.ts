@@ -80,10 +80,27 @@ const MK1_POOLS: Record<string, number[]> = { karen: [12, 13, 14], tinfoil: [15,
    Owner dial: minimum seconds between two Bo line STARTS, per level. Early levels + the final level use the base gap; the middle levels are longer.
    A Bo trigger that fires inside the gap is skipped silently (never queued). Other characters unaffected. */
 export const BO_LINE_COOLDOWN_S: { mk1: number[]; paris: number[] } = {
-  mk1:   [25, 25, 25, 45, 25], // L1 L2 L3 L4 L5(final)
-  paris: [25, 25, 25, 45, 25], // L6 L7 L8 L9 L10(final)
+  mk1:   [15, 15, 15, 45, 15], // L1 L2 L3 L4 L5(final)
+  paris: [15, 15, 15, 45, 15], // L6 L7 L8 L9 L10(final)
 };
-export function boCooldownS(w: World, lvl: number): number { const a = w === "mk1" ? BO_LINE_COOLDOWN_S.mk1 : BO_LINE_COOLDOWN_S.paris; const i = w === "mk1" ? lvl - 1 : lvl - 6; return a[Math.max(0, Math.min(a.length - 1, i))]; }
+/* Owner dial "Bo chatter" (Settings, Owner PIN): per-level Bo gap in seconds, saved on this phone only. null = the default above. */
+export const BO_CHATTER_KEY = "pb_owner_bo_chatter_v1";
+export const BO_CHATTER_MIN = 8, BO_CHATTER_MAX = 60;
+let boDial: Array<number | null> = Array(10).fill(null);
+try { const j = JSON.parse(window.localStorage.getItem(BO_CHATTER_KEY) || "null") as unknown; if (Array.isArray(j)) boDial = boDial.map((_, i) => { const v = j[i]; return typeof v === "number" && Number.isFinite(v) ? Math.min(BO_CHATTER_MAX, Math.max(BO_CHATTER_MIN, v)) : null; }); } catch { /* storage unavailable */ }
+const boDialSubs = new Set<() => void>();
+export function onBoChatterChange(f: () => void): () => void { boDialSubs.add(f); return () => { boDialSubs.delete(f); }; }
+function boDialSave(): void { try { if (boDial.some((v) => v !== null)) window.localStorage.setItem(BO_CHATTER_KEY, JSON.stringify(boDial)); else window.localStorage.removeItem(BO_CHATTER_KEY); } catch { /* ignore */ } boDialSubs.forEach((f) => { try { f(); } catch { /* ignore */ } }); }
+export function boDefaultS(lvl: number): number { const L = Math.max(1, Math.min(10, Math.round(lvl))); return L <= 5 ? BO_LINE_COOLDOWN_S.mk1[L - 1] : BO_LINE_COOLDOWN_S.paris[L - 6]; }
+export function boChatterS(lvl: number): number { const L = Math.max(1, Math.min(10, Math.round(lvl))); return boDial[L - 1] ?? boDefaultS(L); }
+/** set one level (lvl 1-10) or all levels (lvl 0); null = back to default */
+export function setBoChatter(lvl: number, v: number | null): void {
+  const c = v === null ? null : Math.min(BO_CHATTER_MAX, Math.max(BO_CHATTER_MIN, Math.round(v)));
+  if (lvl === 0) boDial = boDial.map(() => c); else { const L = Math.max(1, Math.min(10, Math.round(lvl))); boDial[L - 1] = c; }
+  boDialSave();
+}
+export function boChatterCustom(): boolean { return boDial.some((v) => v !== null); }
+export function boCooldownS(w: World, lvl: number): number { const a = w === "mk1" ? BO_LINE_COOLDOWN_S.mk1 : BO_LINE_COOLDOWN_S.paris; const i = w === "mk1" ? lvl - 1 : lvl - 6; const dv = boDial[w === "mk1" ? Math.max(0, Math.min(4, i)) : 5 + Math.max(0, Math.min(4, i))]; return dv ?? a[Math.max(0, Math.min(a.length - 1, i))]; }
 export const isBo = (ch: string): boolean => ch === "bo" || ch === "oldbo";
 /* Mk 1 Old Bo: 6 agreed statements, clip n and n+6 are the same statement in two takes. */
 const OLDBO_STATEMENTS = [0, 1, 2, 3, 4, 5];
