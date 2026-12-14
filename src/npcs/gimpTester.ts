@@ -151,6 +151,12 @@ export function drawGimp(ctx: CanvasRenderingContext2D, look: GimpLook, bx: numb
     r(ctx, -3, -6, 7, 1, "#ffffff");
     r(ctx, 4, -7, 1, 1, "#e8907a");
   }
+  // tuft of the gimp's original hair poking out of the top of the hood, with off-colour speckle dots
+  const pink = h.kind === "dopeyPink";
+  const hair = pink ? "#ff4fd0" : "#3ee84a", hairLo = pink ? "#b82a96" : "#1f9a30", hairHi = pink ? "#ffc2ee" : "#b8ffc0";
+  r(ctx, -3, -18, 6, 5, OUT);
+  r(ctx, -2, -17, 4, 4, hair); r(ctx, 1, -19, 2, 3, hair); r(ctx, -4, -16, 2, 2, hair);
+  r(ctx, -1, -16, 1, 1, hairLo); r(ctx, 1, -15, 1, 1, hairHi); r(ctx, -2, -14, 1, 1, hairHi); r(ctx, 0, -17, 1, 1, hairLo);
   ctx.restore();
   ctx.restore();
 
