@@ -878,19 +878,19 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       ctx.fillStyle = "#111118"; ctx.fillRect(dxp - 6, by - 8 - hop, 1, 1); ctx.fillRect(dxp - 3, by - 2, 1, 2); ctx.fillRect(dxp + 3, by - 2, 1, 2);
       break;
     }
-    case "warden": drawSpriteAt(ctx, spr.warden, bx, by, h.dir < 0); if (h.on) bubble(ctx, "TICKET!", bx, by - 32, "#c01818"); break;
+    case "warden": drawSpriteAt(ctx, spr.warden, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
     case "youtuber": {
       drawSpriteAt(ctx, spr.youtuber, bx, by, false);
       line(ctx, [bx + 5, by - 14], [bx + 13, by - 30], "#3a3a44", 1);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 11, by - 34, 6, 5); ctx.fillStyle = Math.floor(h.t * 3) % 2 === 0 ? "#ff3a3a" : "#5ff0ff"; ctx.fillRect(bx + 12, by - 33, 2, 2);
-      bubble(ctx, "SUBSCRIBE!", bx, by - 38, "#e8202a");
+      /* extras: no speech bubble (main cast only) */
       break;
     }
     case "pubmate": {
       drawSpriteAt(ctx, spr.pubmate, bx, by, h.dir < 0);
       const px2 = bx + (h.dir < 0 ? -10 : 8);
       ctx.fillStyle = "#ffffff"; ctx.fillRect(px2, by - 20, 5, 2); ctx.fillStyle = "#e0a020"; ctx.fillRect(px2, by - 18, 5, 6);
-      bubble(ctx, "HIC!", bx, by - 32, "#c06a00");
+      /* extras: no speech bubble (main cast only) */
       break;
     }
     case "tracksuit": drawSpriteAt(ctx, spr.tracksuit, bx, by, h.dir < 0); break;
@@ -901,7 +901,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 5, by - 3, 2, 2); ctx.fillRect(bx + 11, by - 3, 2, 2);
       break;
     }
-    case "goth": drawSpriteAt(ctx, spr.goth, bx, by, h.dir < 0); bubble(ctx, "WHATEVER...", bx, by - 32, "#7a2aa8"); break;
+    case "goth": drawSpriteAt(ctx, spr.goth, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
     case "tinfoil": {
       drawSpriteAt(ctx, spr.tinfoil, bx, by, h.dir < 0);
       ctx.fillStyle = "#7a4a22"; ctx.fillRect(bx + 9, by - 40, 2, 26);
@@ -1123,7 +1123,7 @@ export function drawAntifa(ctx: CanvasRenderingContext2D, h: Hz, bx: number, by:
       const ph2 = (t * 3) % 1, cols2 = ["#ffd23f", "#ff8a1a", "#ff5ad8"];
       for (let i = 0; i < 3; i++) { const r = 4 + i * 3 + ph2 * 2; ctx.strokeStyle = cols2[i]; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(bx - 20, by - 47, r, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke(); }
       const sh2 = Math.floor(h.t / 1.6) % 2 === 0;
-      bubble(ctx, sh2 ? "FASCIST!" : "WAKE UP!", bx + 4, by - 70, sh2 ? "#e8202a" : "#c01818");
+      /* extras: no speech bubble (main cast only) */
       return;
     }
     const mx = bx + 12, my = by - 19;
@@ -1137,7 +1137,7 @@ export function drawAntifa(ctx: CanvasRenderingContext2D, h: Hz, bx: number, by:
       ctx.strokeStyle = cols[i]; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(mx + 11, my, r, -0.9, 0.9); ctx.stroke();
     }
     const shout = Math.floor(h.t / 1.6) % 2 === 0;
-    bubble(ctx, shout ? "FASCIST!" : "WAKE UP!", bx + 8, by - 34, shout ? "#e8202a" : "#c01818");
+    /* extras: no speech bubble (main cast only) */
     return;
   }
   // antifaWall: 2-wide black-umbrella wall with a BLOCKED! banner (paper it for +150 and they scatter)
@@ -1155,7 +1155,7 @@ export function drawAntifa(ctx: CanvasRenderingContext2D, h: Hz, bx: number, by:
   } else {
     const k = clamp(1.4 - h.cd, 0, 1.4);
     if (k < 1.4) drawUmbrella(ctx, Math.round(bx - 10 - k * 40), Math.round(by - 40 - k * 60 + k * k * 18), 12, 7);
-    bubble(ctx, "OI!!", bx, by - 34, "#7a2aa8");
+    /* extras: no speech bubble (main cast only) */
   }
 }
 export function karenShoutCheck(g: Game, h: Hz, ahead: number, clip: number): void {
@@ -2575,6 +2575,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
   }
   for (const pp of g.pops) {
     const p = proj(pp.x, pp.y, pp.h, cam);
+    if (p[0] < 0 || p[0] > W) continue; /* source off-screen: no orphaned floating word at the edge */
     ctx.globalAlpha = clamp(pp.life * 1.6, 0, 1);
     txt(ctx, pp.text, p[0], p[1], pp.color, pp.size || 11, "center");
     ctx.globalAlpha = 1;
@@ -3060,8 +3061,8 @@ export function frBubble(ctx: CanvasRenderingContext2D, s: string, x: number, y:
   s = cap3(s);
   ctx.font = "bold 8px monospace";
   const w = Math.ceil(ctx.measureText(s).width) + 10;
-  let bx = Math.round(x - w / 2); const by = Math.round(y - 14);
-  bx = Math.max(k ? 26 : 2, Math.min(W - w - 2, bx));
+  const bx = Math.round(x - w / 2); const by = Math.round(y - 14);
+  if (x < -4 || x > W + 4) return; /* source off-screen: draw nothing (never clamp a bubble to the screen edge) */
   ctx.fillStyle = "#111118"; ctx.fillRect(bx - 1, by - 1, w + 2, 14);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, by, w, 12);
   ctx.fillStyle = "#111118"; ctx.fillRect(Math.round(x) - 2, by + 12, 5, 3);
@@ -3861,7 +3862,8 @@ function miniBubble(ctx: CanvasRenderingContext2D, s: string, x: number, y: numb
   s = cap3(s);
   ctx.font = "bold 7px monospace";
   const w = Math.ceil(ctx.measureText(s).width) + 8;
-  const bx = Math.max(2, Math.min(W - w - 2, Math.round(x - w / 2))), by = Math.round(y - 11);
+  if (x < -4 || x > W + 4) return;
+  const bx = Math.round(x - w / 2), by = Math.round(y - 11);
   ctx.fillStyle = "#111118"; ctx.fillRect(bx - 1, by - 1, w + 2, 12);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, by, w, 10);
   ctx.fillStyle = "#111118"; ctx.fillRect(Math.round(x) - 2, by + 10, 4, 3);
@@ -4149,6 +4151,7 @@ export function castTop(kind: string, fb: number): number {
   return c && castImg(c) ? CAST_H[c] : fb;
 }
 /** draws the caricature for a street kind (feet at by, flipped like the pixel sprite); false = no caricature, caller draws the pixel fallback */
+const CAST_LEFT: ReadonlySet<string> = new Set<string>(["gendarme", "protestor", "baker", "waiter", "mime", "blader", "jogger", "blocsign", "blocmega", "rabbler", "dog"]);
 export function drawCast(ctx: CanvasRenderingContext2D, kind: string, bx: number, by: number, flip: boolean): boolean {
   const c = CAST_OF[kind];
   const k = c ? castCanvas(c) : null;
@@ -4156,7 +4159,7 @@ export function drawCast(ctx: CanvasRenderingContext2D, kind: string, bx: number
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.translate(Math.round(bx), Math.round(by));
-  if (flip) ctx.scale(-1, 1);
+  if (CAST_LEFT.has(c) ? !flip : flip) ctx.scale(-1, 1);
   ctx.drawImage(k.cv, -k.w / 2, -k.h, k.w, k.h);
   ctx.restore();
   return true;
@@ -4472,7 +4475,7 @@ export function drawReactCast(ctx: CanvasRenderingContext2D, cast: string | unde
   const im = r2img("react_" + cast + "_" + k);
   if (!im) return false;
   const h = CAST_H[cast] || 64, w = Math.round(im.naturalWidth * h / im.naturalHeight);
-  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.translate(Math.round(bx), Math.round(by)); if (flip) ctx.scale(-1, 1);
+  ctx.save(); ctx.imageSmoothingEnabled = true; ctx.translate(Math.round(bx), Math.round(by)); if (cast && CAST_LEFT.has(cast) ? !flip : flip) ctx.scale(-1, 1);
   ctx.drawImage(im, -w / 2, -h, w, h); ctx.restore(); ctx.imageSmoothingEnabled = false;
   return true;
 }
@@ -4756,6 +4759,7 @@ export function drawCastWalk(ctx: CanvasRenderingContext2D, kind: string, bx: nu
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.translate(Math.round(bx), Math.round(by));
+  if (CAST_LEFT.has(c)) flip = !flip;
   if (flip) ctx.scale(-1, 1);
   const fwdL = (flip ? -s.fwd : s.fwd);
   if (!parts) { // no leg rig (skirt / prop at the feet): body bob + sway only
