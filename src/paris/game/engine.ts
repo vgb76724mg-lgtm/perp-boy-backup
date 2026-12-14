@@ -1,3 +1,5 @@
+import { drawBikeRig, rigFromGame, resetBikeRig, newRigState } from "./bike_rig";
+import type { RigPose } from "./bike_rig";
 import {
   W, H, AX, AY, DX, DY, AHEAD, LOT, HX0, HX1, HY0, HY1,
   MAIL_X, MAIL_Y, MAT_X0, MAT_X1, MAT_Y0, MAT_Y1,
@@ -2268,7 +2270,7 @@ export function drawRider(ctx: CanvasRenderingContext2D, sx: number, sy: number,
   ctx.save();
   ctx.translate(Math.round(sx), Math.round(sy));
   if (g.crashT > 0) ctx.rotate(-1.3 * Math.min(1, (0.9 - g.crashT) * 4));
-  else ctx.rotate(g.lean * 0.12);
+  else if (!(PARIS && bikeRigReady())) ctx.rotate(g.lean * 0.12); // the rig does its own eased lean
   if (PARIS && drawCastRider(ctx, g)) {
     ctx.restore();
     if (g.crashT > 0) {
@@ -3091,7 +3093,7 @@ function copMode(g: Game, h: Hz): "hassle" | "friend" | "idle" {
 const COP_LINES: Record<string, string[]> = { hassle: ["MOVE ALONG!", "OI! GILETS!"], friend: ["ALL GOOD!", "BONJOUR, COMRADE!"], idle: ["ALL GOOD!", "BONJOUR!"] };
 interface FrTalk { lines: string[]; vo: number[]; badges: string[]; ring: string; perp?: [string, number]; col: string; }
 export const FR_TALK: Partial<Record<HzKind, FrTalk>> = {
-  cop: { lines: ["ALL GOOD!", "MOVE ALONG!"], vo: [4, 5], badges: ["gendarme"], ring: "#3a6cff", col: "#1a3aa8" },
+  cop: { lines: ["ALL GOOD!", "MOVE ALONG!"], vo: [], badges: ["gendarme"], ring: "#3a6cff", col: "#1a3aa8" },
   skater: { lines: ["HONK HONK! EXCUSEZ-MOI!", "CRAZY LEGS!"], vo: [7], badges: ["blader1", "blader3"], ring: "#ff9a1f", col: "#c85a00" },
   tracksuit: { lines: ["MIND ZE CONES!", "WOOF! WOOF!", "ZE COBBLES!"], vo: [], badges: ["rainbow1", "rainbow2", "rainbow3"], ring: "rainbow", perp: ["WHAT THE FLUFF?!", 17], col: "#b0108a" },
   goth: { lines: ["( . . . )", "( ! ! ! )"], vo: [], badges: ["mime"], ring: "#ffffff", col: "#333333" },
@@ -3154,7 +3156,7 @@ function trotterSay(g: Game, text: string, force?: number): void {
   trotterSaid += 1;
   perpSay(g, text, force ?? (trotterRR++ % 2 === 0 ? TROTTER.mange : TROTTER.bonnet));
 }
-export function resetParis(): void { PERP_SAY = null; voRR = 0; QAT.clear(); trotterRR = 0; trotterSaid = 0; warSaid = 0; binsSaid = 0; lbSeen = 0; mkSeen = 0; BO_SAY = null; BO_AMB = null; BO_HALF.clear(); BO_PLACE.clear(); BO_DONE.clear(); BO_CUED.clear(); BO_APPROACH_IDX.clear(); BO_OWNER.clear(); BO_WANDER_RR = 0; BO_VIS_LOG = []; resetRampage(); }
+export function resetParis(): void { PERP_SAY = null; voRR = 0; QAT.clear(); trotterRR = 0; trotterSaid = 0; warSaid = 0; binsSaid = 0; lbSeen = 0; mkSeen = 0; BO_SAY = null; BO_AMB = null; BO_HALF.clear(); BO_PLACE.clear(); BO_DONE.clear(); BO_CUED.clear(); BO_APPROACH_IDX.clear(); BO_OWNER.clear(); BO_WANDER_RR = 0; BO_VIS_LOG = []; resetRampage(); resetBikeRig(); }
 export function trotterHazardCue(g: Game, h: Hz, ahead: number): void {
   if (PASSED.has(h)) return;
   const lvl = g.stage.lvl || 1;
@@ -3181,7 +3183,7 @@ export function frTalkCheck(g: Game, h: Hz, ahead: number): void {
   const i = Math.floor(h.y0 / 7) % lines.length;
   const bi = Math.floor(h.y0 / 11) % tk.badges.length;
   SAY.set(h, { text: lines[i], until: g.time + 2.8, k: tk.badges[bi], ring: tk.ring, col: tk.col });
-  if (tk.vo.length > 0) { /* gendarme now speaks too (paris_3A/3B were never referenced) */ let v = h.kind === "antifaWall" ? tk.vo[(voRR++) % tk.vo.length] : tk.vo[i % tk.vo.length];
+  if (tk.vo.length > 0 && h.kind !== "cop") { let v = h.kind === "antifaWall" ? tk.vo[(voRR++) % tk.vo.length] : tk.vo[i % tk.vo.length];
   if (h.kind === "antifaWall" && voRR % 3 === 0) v = 46; // rabble heckle: "You silly pig-dog!" every 3rd rabble shout
   if (!(h.kind === "antifaWall" && messiahCue(g, h))) frVoice(g, v); }
   if (tk.perp) { const pp = tk.perp; window.setTimeout(() => perpSay(g, pp[0], pp[1]), 900); }
@@ -4116,7 +4118,7 @@ export function castImg(c: string): HTMLImageElement | null {
   if (!im) { im = new Image(); im.src = "/assets/img/cast_" + c + ".png"; CAST_IMG.set(c, im); }
   return im.complete && im.naturalWidth > 0 ? im : null;
 }
-export function preloadCast(): void { for (const c of Object.keys(CAST_H)) castImg(c); }
+export function preloadCast(): void { for (const c of Object.keys(CAST_H)) castImg(c); castImg("perp_bike"); castImg("perp_upper"); castImg("perp_upper_noarm"); }
 /** pre-scaled (2x supersampled) canvas so the downscale to ~65 px stays crisp with zero halo */
 function castCanvas(c: string): { cv: HTMLCanvasElement; w: number; h: number } | null {
   const im = castImg(c);
@@ -4151,17 +4153,40 @@ export function drawCast(ctx: CanvasRenderingContext2D, kind: string, bx: number
 }
 /** Perp Boy on his BMX: caricature PNG (faces right, wheels on the ground line) in the same lean / crash-spin frame as the pixel rider */
 const PERP_PITCH = -0.62;
+/* BIKE MOTION RIG (Gavin t996u "the bike is sat at a constant angle"): layered puppet, see bike_rig.ts. Falls back to the old single-PNG draw until the layers load. */
+let BIKE_RIG_ON = true;
+let LAST_POSE: RigPose | null = null;
+let LAST_TS = 0;
+if (typeof window !== "undefined") {
+  const w = window as unknown as Record<string, unknown>;
+  w.__pbBike = (on: boolean): void => { BIKE_RIG_ON = on; resetBikeRig(); };
+  w.__bikeRig = rigFromGame; w.__bikeNew = newRigState; w.__rigPose = (): (RigPose & { ts: number }) | null => (LAST_POSE ? { ...LAST_POSE, ts: LAST_TS } : null);
+  w.__bikeLab = (ctx: CanvasRenderingContext2D, x: number, y: number, h: number, pose: RigPose, shear?: { a: number; b: number }): boolean => {
+    const b = castImg("perp_bike"), u = castImg("perp_upper"); if (!b || !u) return false;
+    ctx.save(); ctx.translate(x, y); drawBikeRig(ctx, b, u, h, pose, shear, castImg("perp_upper_noarm")); ctx.restore(); return true;
+  };
+  w.__bikeOld = (ctx: CanvasRenderingContext2D, x: number, y: number, h: number): boolean => {
+    const im = castImg("perp"); if (!im) return false; const wd = im.naturalWidth * h / im.naturalHeight;
+    ctx.save(); ctx.translate(x, y); ctx.translate(0, -h * 0.28); ctx.rotate(PERP_PITCH); ctx.drawImage(im, -wd / 2, -h * 0.72, wd, h); ctx.restore(); return true;
+  };
+}
+export function bikeRigReady(): boolean { return BIKE_RIG_ON && !!castImg("perp_bike") && !!castImg("perp_upper"); }
 function drawCastRider(ctx: CanvasRenderingContext2D, g: Game): boolean {
+  if (bikeRigReady()) {
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    drawBikeRig(ctx, castImg("perp_bike") as HTMLImageElement, castImg("perp_upper") as HTMLImageElement, CAST_H.perp, (LAST_POSE = rigFromGame(g), LAST_TS = performance.now(), LAST_POSE), undefined, castImg("perp_upper_noarm"));
+    ctx.imageSmoothingEnabled = false;
+    return true;
+  }
   const k = castCanvas("perp");
   if (!k) return false;
   ctx.imageSmoothingEnabled = true;
   const bob = Math.abs(Math.sin(g.pedal * 0.64)) * 0.9;
-  // t806: rear-right three-quarter caricature; pitched up so the bike points UP-RIGHT along the isometric road (direction of travel)
   ctx.save(); ctx.translate(0, -k.h * 0.28); ctx.rotate(PERP_PITCH);
   ctx.drawImage(k.cv, -k.w / 2, -k.h * 0.72 - bob, k.w, k.h);
   ctx.restore();
   ctx.imageSmoothingEnabled = false;
-  if (g.throwAnim > 0) { // paper leaving his hand on the throw
+  if (g.throwAnim > 0) {
     ctx.fillStyle = "#111118"; ctx.fillRect(-k.w / 2 - 12, -k.h * 0.62 - 1, 11, 7);
     ctx.fillStyle = "#ffffff"; ctx.fillRect(-k.w / 2 - 11, -k.h * 0.62, 9, 5);
     ctx.fillStyle = "#d82020"; ctx.fillRect(-k.w / 2 - 8, -k.h * 0.62, 2, 5);
