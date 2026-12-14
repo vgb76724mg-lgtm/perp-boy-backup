@@ -73,8 +73,32 @@ const PARIS_KIND: Record<string, string> = { plasterer: "gilets", pubmate: "wait
 const PARIS_MAN = ["mackerel", "lebiro", "waiter", "lebiro"];
 const MK1_KIND: Record<string, string> = { karen: "karen", tinfoil: "tinfoil" };
 
+/* ---------- COMIC OVERLAP ("interrupt for a laugh"): the ONE place to tune it ----------
+   Normal rule: one voice at a time, every line plays to its natural end. The odd deliberate exception: a heckler / boss line may start OVER the line that is
+   playing, partway through. Both lines still play in full (nothing is stopped, faded or trimmed); the interrupting line goes out on its own second voice
+   output (lane 2). Never more than 2 voices at once; never back-to-back; at most about 1 line in 8. */
+export const OVERLAP = {
+  ENABLED: true,
+  CHANCE: 0.125,            // chance that a line is "armed" for an overlap (needs MIN_LINES_BETWEEN clean lines since the last one)
+  MIN_LINES_BETWEEN: 7,     // lines since the last overlap before another may arm -> at most 1 overlap in 8 lines, never back-to-back
+  START_FRAC: [0.30, 0.55] as [number, number], // the interrupter may start this far through the current line (fraction of its duration)
+  MIN_TAIL_S: 0.45,         // the current line must still have this much left, so it is a real overlap (and never a cut)
+  MIN_LINE_S: 1.0,          // very short lines are never overlapped
+  WINDOW_S: 1.4,            // how long after the start point a waiting interrupter is still accepted
+  /* [line that is playing, character that barges in]. Mk 1 / Paris cast keys (see MK1_CAST / PARIS_CAST) */
+  PAIRS: {
+    mk1: [["karen", "oldbo"], ["oldbo", "karen"], ["tinfoil", "oldbo"], ["oldbo", "tinfoil"]] as Array<[string, string]>,
+    paris: [
+      ["rabble", "mackerel"], ["rabble", "lebiro"], ["rabble", "bo"], ["street", "lebiro"], ["street", "mackerel"],
+      ["karen", "bo"], ["karen", "mackerel"], ["karen", "lebiro"], ["mackerel", "karen"], ["lebiro", "karen"], ["bo", "karen"],
+      ["tinfoil", "bo"], ["gilets", "lebiro"], ["gendarme", "mackerel"], ["waiter", "lebiro"], ["peddler", "mackerel"], ["oldtimer", "bo"],
+      ["mackerel", "rabble"], ["lebiro", "rabble"], ["bo", "rabble"],
+    ] as Array<[string, string]>,
+  },
+};
+
 export interface VReq { ch: string; clip: number; vol: number; trig: Trigger; prio: Prio; t: number; chain: boolean; forced: boolean }
-export interface VLog { t: number; w: World; lvl: number; ch: string; clip: number; file: string; trig: Trigger; prio: Prio }
+export interface VLog { ov?: boolean; t: number; w: World; lvl: number; ch: string; clip: number; file: string; trig: Trigger; prio: Prio }
 
 interface Ent { kind: string; x: number; y: number }
 interface GLike { px: number; py: number; lives: number; deliveries: number; length: number; hz: Ent[]; oldMen: Array<{ kind: number; x: number; y: number }>; stage: { id: number; lvl?: number } }
@@ -85,6 +109,7 @@ export class VoiceDirector {
   bags = new Map<string, number[]>(); lastLine = new Map<string, number>(); lastAt = new Map<string, number>();
   heard = new Set<string>();
   lastStart = -1e9; lastEnd = -1e9; curPrio: Prio = 0; curStart = 0; busy = false;
+  sinceOv = 99; ovPlan: { at: number; endAt: number; ch: string; clip: number } | null = null; ovActive = false;
   lvl = 0; len = 2500; bigUsed = 0; lastBigPy = -1e9;
   prevLives = -1; prevDel = -1; started = false; passed = new WeakSet<object>();
   constructor(w: World, files: string[]) {
@@ -96,7 +121,7 @@ export class VoiceDirector {
   /** new level (or restart): reset per-level budget + coverage, keep the shuffle bags (no repeats across runs) */
   level(lvl: number, len: number): void {
     this.lvl = lvl; this.len = Math.max(400, len); this.bigUsed = 0; this.lastBigPy = -1e9; this.heard.clear();
-    this.pending = []; this.prevLives = -1; this.prevDel = -1; this.started = false; this.passed = new WeakSet<object>();
+    this.pending = []; this.ovPlan = null; this.prevLives = -1; this.prevDel = -1; this.started = false; this.passed = new WeakSet<object>();
   }
   budget(): number { const b = BAIT_BUDGET[this.w]; const i = this.w === "mk1" ? this.lvl - 1 : this.lvl - 6; return b[Math.max(0, Math.min(b.length - 1, i))] || 10; }
   /** an engine queue (or a director trigger) asks for a line. clip = the engine's choice; ch = character when no clip is given */
@@ -132,10 +157,40 @@ export class VoiceDirector {
     // a character's FIRST line of the level waits a little longer (UNHEARD_STALE_S) so everyone gets heard; repeats use the normal stale times
     this.pending = this.pending.filter((p: VReq) => now - p.t <= (p.chain ? DIRECTOR.CHAIN_STALE_S : !this.heard.has(p.ch) ? Math.max(DIRECTOR.UNHEARD_STALE_S[p.prio], DIRECTOR.STALE_S[p.prio]) : DIRECTOR.STALE_S[p.prio]) * 1000);
   }
-  /** should a waiting boss / story line cut the crowd line that is playing? */
-  wantsPreempt(now: number): boolean {
-    return this.busy && this.curPrio === 0 && now - this.curStart > DIRECTOR.PREEMPT_AFTER_S * 1000 && this.pending.some((p: VReq) => p.prio === 2);
+  /** (retired) a boss line used to pause a crowd line that was playing. Voices are never cut now: the boss waits its turn (or takes the comic overlap path). */
+  wantsPreempt(_now: number): boolean { return false; }
+  /** a primary line really started on lane 1: arm (or not) a rare comic overlap for it. durS = its natural length incl. playback rate */
+  planOverlap(r: VReq, now: number, durS: number): void {
+    this.sinceOv += 1; this.ovPlan = null;
+    if (!OVERLAP.ENABLED || this.ovActive || durS < OVERLAP.MIN_LINE_S || this.sinceOv < OVERLAP.MIN_LINES_BETWEEN) return;
+    if (!OVERLAP.PAIRS[this.w].some((pr: [string, string]) => pr[0] === r.ch)) return;
+    const w = window as unknown as { __pbOverlapChance?: number };
+    if (Math.random() >= (w.__pbOverlapChance ?? OVERLAP.CHANCE)) return;
+    const f = OVERLAP.START_FRAC[0] + Math.random() * (OVERLAP.START_FRAC[1] - OVERLAP.START_FRAC[0]);
+    this.ovPlan = { at: now + f * durS * 1000, endAt: now + durS * 1000, ch: r.ch, clip: r.clip };
   }
+  /** an armed overlap: once the start point is reached, take a waiting heckler / boss from the configured pairs (or null). Caller starts it on lane 2. */
+  pickOverlap(now: number): VReq | null {
+    const pl = this.ovPlan; if (!pl || this.ovActive) return null;
+    if (now < pl.at) return null;
+    if (now > pl.at + OVERLAP.WINDOW_S * 1000 || pl.endAt - now < OVERLAP.MIN_TAIL_S * 1000) { this.ovPlan = null; return null; }
+    const pairs = OVERLAP.PAIRS[this.w];
+    const cands = this.pending.filter((p: VReq) => !p.chain && p.clip !== pl.clip && pairs.some((pr: [string, string]) => pr[0] === pl.ch && pr[1] === p.ch) && now - (this.lastAt.get(p.ch) ?? -1e9) >= this.cast[p.ch].cd * 1000);
+    if (cands.length === 0) return null;
+    cands.sort((a: VReq, b: VReq) => (b.prio - a.prio) || (a.t - b.t));
+    const r = cands[0];
+    this.pending = this.pending.filter((p: VReq) => p !== r);
+    this.ovPlan = null;
+    return { ...r, clip: this.draw(r.ch, r.clip, r.forced) };
+  }
+  /** the overlap line really started on lane 2 */
+  overlapStarted(r: VReq, now: number): void {
+    this.ovActive = true; this.sinceOv = 0; this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch);
+    const L: VLog = { ov: true, t: Math.round(now), w: this.w, lvl: this.lvl, ch: r.ch, clip: r.clip, file: this.files[r.clip] || "?", trig: r.trig, prio: r.prio };
+    const win = window as unknown as { __pbVoiceLog?: VLog[] };
+    (win.__pbVoiceLog = win.__pbVoiceLog || []).push(L);
+  }
+  overlapEnded(now: number): void { this.ovActive = false; this.lastEnd = Math.max(this.lastEnd, now); }
   /** pick the line to play now (or null). busy = a voice or the stinger is on the bus */
   next(now: number, py: number, busy: boolean): VReq | null {
     this.busy = busy;

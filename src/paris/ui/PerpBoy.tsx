@@ -239,6 +239,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const sfxDipRef = useRef<GainNode | null>(null);
   const voiceLastClipRef = useRef<number>(-1);
   const voiceActiveRef = useRef<boolean>(false);
+  // LANE 2 = the second voice output, reserved for the rare comic overlap (see OVERLAP in audio/director.ts). Same rules: plays to its natural end, never cut.
+  const voice2ActiveRef = useRef<boolean>(false);
+  const voice2CurRef = useRef<HTMLAudioElement | null>(null);
+  const voice2TokenRef = useRef<number>(0);
+  const voice2GainRef = useRef<GainNode | null>(null);
+  const voice2HpRef = useRef<BiquadFilterNode | null>(null);
   const voiceEndRef = useRef<number>(0);
   const highRef = useRef<number>(0);
   const [phase, setPhaseState] = useState<Phase>("start");
@@ -434,6 +440,16 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           hp.frequency.setValueAtTime(VOICE_HP_HZ, ac.currentTime);
           hp.connect(vg);
           voiceHpRef.current = hp;
+          // second voice output (comic overlaps only): own high-pass + gain into the same limiter, identical mix values
+          const vg2 = ac.createGain();
+          vg2.gain.setValueAtTime(MIX_VOICE, ac.currentTime);
+          vg2.connect(lim);
+          voice2GainRef.current = vg2;
+          const hp2 = ac.createBiquadFilter();
+          hp2.type = "highpass";
+          hp2.frequency.setValueAtTime(VOICE_HP_HZ, ac.currentTime);
+          hp2.connect(vg2);
+          voice2HpRef.current = hp2;
           audioRef.current = ac;
           musicBusRef.current = bus;
           // Level 1 synth groove fader (built-in Web Audio, 100% ours)
@@ -499,6 +515,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         const unlockBatch = (list: HTMLAudioElement[]): void => {
           for (const el of list) {
             if (voiceUnlockedRef.current.indexOf(el) >= 0) continue;
+            if (el === voiceCurRef.current || el === voice2CurRef.current || !el.paused) { voiceUnlockedRef.current.push(el); continue; } // never prime (mute + pause) an element that is playing a line
             voiceUnlockedRef.current.push(el);
             el.muted = true; // play()+pause() in the same tick unlocks the element without a real muted playback
             try { const pr = el.play(); el.pause(); if (pr && typeof pr.catch === "function") pr.catch(() => { /* aborted by the instant pause: expected */ }); } catch { /* unlock unavailable */ }
@@ -543,8 +560,27 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       }
     } catch { /* audio unavailable */ }
   }, []);
-  const stopVoice = useCallback((): void => {
+  // hard = true: the player left the screen / muted (the only times a line may be silenced). hard = false (level end, restart, next level): the queue is cleared,
+  // the 12/21 stinger stops, but a line that is already playing is NEVER cut: it plays to its natural end.
+  const stopVoice = useCallback((hard: boolean = true): void => {
+    if (!hard) {
+      voicePendingRef.current = [];
+      directorRef.current.clear();
+      smellFishDueRef.current = 0;
+      if (stingerActiveRef.current || stingerElRef.current) {
+        stingerActiveRef.current = false;
+        const se0 = stingerElRef.current;
+        if (se0) { try { se0.pause(); se0.currentTime = 0; } catch { /* element gone */ } }
+        if (!voiceCurRef.current) voiceActiveRef.current = false;
+      }
+      return;
+    }
     voiceTokenRef.current += 1;
+    voice2TokenRef.current += 1;
+    voice2ActiveRef.current = false;
+    directorRef.current.overlapEnded(performance.now());
+    const el2 = voice2CurRef.current; voice2CurRef.current = null;
+    if (el2) { try { el2.pause(); el2.currentTime = 0; } catch { /* element gone */ } }
     voicePendingRef.current = [];
     smellFishDueRef.current = 0;
     voiceActiveRef.current = false;
@@ -559,41 +595,43 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     }
     duckTo(1, 0.25);
   }, [duckTo]);
-  const playVoice = useCallback((idx: number, rate: number = 1, vol: number = 1): boolean => {
+  const playVoice = useCallback((idx: number, rate: number = 1, vol: number = 1, lane2: boolean = false): boolean => {
+    const A = lane2 ? voice2ActiveRef : voiceActiveRef, C = lane2 ? voice2CurRef : voiceCurRef, T = lane2 ? voice2TokenRef : voiceTokenRef;
     const root = voiceRootRef.current;
-    if (!root || !(soundRef.current && sfxRef.current) || voiceActiveRef.current) return false;
+    if (!root || !(soundRef.current && sfxRef.current) || (lane2 ? (voice2ActiveRef.current || !voiceActiveRef.current || stingerActiveRef.current) : (voiceActiveRef.current || voice2ActiveRef.current))) return false;
     const els = root.querySelectorAll("audio");
     const el = els.length > idx ? (els[idx] as HTMLAudioElement) : null;
     if (!el) return false;
-    const token = voiceTokenRef.current + 1;
-    voiceTokenRef.current = token;
+    const token = T.current + 1;
+    T.current = token;
     const finish = (): void => {
-      if (voiceTokenRef.current !== token || !voiceActiveRef.current) return;
-      voiceCurRef.current = null;
-      voiceActiveRef.current = false;
+      if (T.current !== token || !A.current) return;
+      C.current = null;
+      A.current = false;
       voiceEndRef.current = performance.now();
-      directorRef.current.ended(performance.now());
-      duckTo(1, DUCK_OUT_S);
+      if (lane2) directorRef.current.overlapEnded(performance.now()); else directorRef.current.ended(performance.now());
+      if (!voiceActiveRef.current && !voice2ActiveRef.current) duckTo(1, DUCK_OUT_S);
       if (PARIS && gameRef.current) voiceEnded(gameRef.current, idx);
       // Mackerel gag: ~1.0 s after Monsieur Mackerel shouts his name, "Er... smell fish?" (once per shout, cooldown so it never spams)
       if (MACKEREL_SHOUT_INDEXES.includes(idx) && phaseRef.current === "playing" && performance.now() - smellFishLastRef.current > SMELL_FISH_COOLDOWN_MS) smellFishDueRef.current = performance.now() + SMELL_FISH_DELAY_MS;
     };
     try {
-      voiceCurRef.current = el;
-      voiceActiveRef.current = true;
+      C.current = el;
+      A.current = true;
       el.muted = false;
       el.volume = 1;
       // voice level through Web Audio (MIX_VOICE), just below the arcade SFX (HTMLMediaElement.volume caps at 1.0); works on iOS once the context is unlocked
       const ac = audioRef.current;
-      const vg = voiceGainRef.current;
+      const vg = lane2 ? voice2GainRef.current : voiceGainRef.current;
       if (ac && vg && !voiceSrcRef.current.has(el)) {
         try { voiceSrcRef.current.set(el, ac.createMediaElementSource(el)); } catch { /* already routed or unsupported */ }
       }
       const srcNode = voiceSrcRef.current.get(el);
-      const hp = voiceHpRef.current;
+      const hp = lane2 ? voice2HpRef.current : voiceHpRef.current;
       if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* keep default output */ } }
       if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * (VOICE_TRIM[idx] || 1) * vol, ac.currentTime);
       voiceLastClipRef.current = idx;
+      if (!voiceUnlockedRef.current.includes(el)) voiceUnlockedRef.current.push(el);
       if (PARIS && gameRef.current) voiceStarted(gameRef.current, idx);
       el.currentTime = 0;
       // character voice speed: slower playback also drops the pitch (older / croakier)
@@ -606,7 +644,14 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       duckTo(MIX_DUCK, DUCK_IN_S);
       const pr = el.play();
       if (pr && typeof pr.catch === "function") pr.catch(finish);
-      window.setTimeout(() => { if (voiceTokenRef.current === token && voiceActiveRef.current) { try { el.pause(); } catch { /* element gone */ } } finish(); }, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500); // safety net: a stalled clip is stopped before the next voice, so two voices never overlap
+      // watchdog: only ever frees the lane of a clip that has STALLED (not advancing); a clip that is playing is never paused or cut
+      let lastT = -1;
+      const watch = (): void => {
+        if (T.current !== token || !A.current) return;
+        if (!el.paused && !el.ended && el.currentTime > lastT + 0.01) { lastT = el.currentTime; window.setTimeout(watch, 1500); return; }
+        finish();
+      };
+      window.setTimeout(watch, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500);
       return true;
     } catch {
       finish();
@@ -664,7 +709,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     restartArmRef.current = 0; setRestartArmed(false); setShowBoard(false);
     unlock();
     resetInput();
-    stopVoice();
+    stopVoice(false);
     voiceCycleRef.current = 0;
     voicePendingRef.current = [];
     voiceEndRef.current = 0;
@@ -730,7 +775,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   }, [startGame, stopVoice, setPhase]);
   const goMenu = useCallback((): void => {
     if (phaseRef.current !== "clear" && phaseRef.current !== "over") return;
-    stopVoice(); resetInput();
+    stopVoice(false); resetInput();
     setDiffTune(settingsRef.current.diff); setRunDiff(settingsRef.current.diff); runDiffRef.current = settingsRef.current.diff; setBuiltDiff(settingsRef.current.diff);
     const back = victoryRef.current || !DEV ? 0 : stageIdxRef.current;
     setVictory(false);
@@ -999,16 +1044,15 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           if (g.fellaQ.length > 0) { const fq = g.fellaQ; g.fellaQ = []; for (const mi of fq) D.request({ clip: mi, vol: PARIS ? boVolFor(mi) : 1, trig: dirTrig(mi), now: tn }); }
           if (smellFishDueRef.current > 0 && tn >= smellFishDueRef.current) { smellFishDueRef.current = 0; smellFishLastRef.current = tn; D.request({ clip: SMELL_FISH_INDEX, trig: "chain", now: tn, forced: true }); (window as unknown as { __pbSmellFishAt?: number }).__pbSmellFishAt = tn; }
           D.scan(g as unknown as Parameters<typeof D.scan>[0], tn);
-          if (D.wantsPreempt(tn) && voiceActiveRef.current && !stingerActiveRef.current) { // a boss / story line cuts a crowd heckle
-            voiceTokenRef.current += 1; voiceActiveRef.current = false;
-            const ce = voiceCurRef.current; voiceCurRef.current = null;
-            if (ce) { try { ce.pause(); ce.currentTime = 0; } catch { /* element gone */ } }
-            voiceEndRef.current = tn - VOICE_GAP_MS; D.ended(tn - 1000);
-          }
           if (!canSay) D.clear();
           else {
-            const nx = D.next(tn, g.py, voiceActiveRef.current || stingerActiveRef.current);
-            if (nx) { if (playVoice(nx.clip, nx.ch === "oldbo" ? VOICE_RATE : 1, nx.vol)) D.started_(nx, tn, g.py); else if (PARIS) { voiceStarted(g, nx.clip); voiceEnded(g, nx.clip); } }
+            // comic overlap (rare, armed per line): a heckler / boss barges in over the line that is playing, on the second voice output; both play to the end
+            if (voiceActiveRef.current && !voice2ActiveRef.current && !stingerActiveRef.current) {
+              const ov = D.pickOverlap(tn);
+              if (ov && playVoice(ov.clip, ov.ch === "oldbo" ? VOICE_RATE : 1, ov.vol, true)) D.overlapStarted(ov, tn);
+            }
+            const nx = D.next(tn, g.py, voiceActiveRef.current || voice2ActiveRef.current || stingerActiveRef.current);
+            if (nx) { if (playVoice(nx.clip, nx.ch === "oldbo" ? VOICE_RATE : 1, nx.vol)) { D.started_(nx, tn, g.py); const ce = voiceCurRef.current; D.planOverlap(nx, tn, ce && isFinite(ce.duration) && ce.duration > 0 ? ce.duration / (nx.ch === "oldbo" ? VOICE_RATE : 1) : 0); } else if (PARIS) { voiceStarted(g, nx.clip); voiceEnded(g, nx.clip); } }
           }
         }
         if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length && !voiceActiveRef.current && directorRef.current.quiet(performance.now())) {
@@ -1058,7 +1102,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           restartArmRef.current = 0; setRestartArmed(false);
           setPhase(ev);
         }
-        if (ev) stopVoice();
+        if (ev) stopVoice(false);
       } else if (ph === "start") {
         attract(g, dt);
       } else if (ph !== "paused") {
