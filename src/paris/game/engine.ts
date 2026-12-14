@@ -19,6 +19,15 @@ import { STAGES } from "../levels";
 import { PARIS_FASCIST0, PARIS_TF_TOLD, PARIS_TF_WAKE, GAV_VO } from "../audio/catalog";
 import { DIFF, applyDifficulty, thinHz } from "./settings";
 import type { DiffTune } from "./settings";
+/* Owner dial (Gavin 14 Dec 22:23): Old Bo (old fellas) appearances kept per Mk 1 level. null = all (L1-L3 hook, L5 final full). Middle L4 thinned (already 1). Never 0. */
+export const BO_PRESENCE_MK1: Record<number, number | null> = { 1: null, 2: null, 3: null, 4: 2, 5: null };
+function boThinOldMen<T>(id: number, list: T[]): T[] {
+  const keep = BO_PRESENCE_MK1[id];
+  if (keep === null || keep === undefined || list.length <= keep) return list;
+  const n = Math.max(1, keep), out: T[] = [];
+  for (let k = 0; k < n; k++) out.push(list[Math.round(k * (list.length - 1) / Math.max(1, n - 1))]);
+  return out.filter((x, i) => out.indexOf(x) === i);
+}
 
 export { STAGES, RIDE_KEYS, W, H, AHEAD, AX, AY, DX, DY };
 export type { Phase, SoundName, HoldKey, StageConfig, RideKey, Pt };
@@ -100,7 +109,7 @@ export function newGame(st: StageConfig, keepExtras: number = 1): Game {
     lots,
     cars: st.cars.map((c: CarSpawn): Car => ({ kind: c.kind, x: c.oncoming ? 60 : 104, y: c.y, vy: c.oncoming ? -st.carSpeedOncoming : st.carSpeedSame, active: false, honked: false })),
     mowers: st.mowerLots.map((i: number, j: number): Mower => ({ x: -40, y: lots[i].yL + 54 + ((st.mowerNudge && st.mowerNudge[j]) || 0), dir: 1 })),
-    oldMen: st.oldMen.map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, chaser: (st.oldMen.some((q: OldManSpawn) => q.crazy) ? !!o.crazy : i === st.oldMen.length - 1), script: st.id === 5 ? i : -1 })),
+    oldMen: (st.paris ? st.oldMen : boThinOldMen(st.id, st.oldMen)).map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, chaser: (st.oldMen.some((q: OldManSpawn) => q.crazy) ? !!o.crazy : i === st.oldMen.length - 1), script: st.id === 5 ? i : -1 })),
     manSeen: 0, voiceQ: [], shoutQ: [], foilQ: [], fellaQ: [], boFired: [],
     dogs: st.dogLots.map((i: number): Dog => ({ homeX: -118, homeY: lots[i].yL + 42, x: -118, y: lots[i].yL + 42, h: 5, state: "sit", barkT: 0, chaseT: 0, anim: 0 })),
     grates: st.grates.map((y: number): Spot => ({ x: 41, y, taken: false })),
@@ -2513,7 +2522,13 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
   for (const bar of g.barriers) if (vis(bar.y)) add(bar.x, bar.y, () => drawBarrier(ctx, cam, bar));
   for (const c of g.cars) if (vis(c.y)) add(c.x, c.y - 24, () => drawCar(ctx, cam, c));
   for (const m of g.mowers) if (vis(m.y)) add(m.x, m.y, () => drawMower(ctx, cam, m, t));
-  for (const o of g.oldMen) if (vis(o.y)) add(o.x, o.y, () => { if (PARIS) drawParisMan(ctx, cam, o, g.time); else drawOldMan(ctx, cam, o, spr); });
+  if (PARIS) { for (const o of g.oldMen) if (vis(o.y)) add(o.x, o.y, () => drawParisMan(ctx, cam, o, g.time)); }
+    else { /* HARD CAP: never more than ONE Old Bo on screen at a time - draw only the one nearest Perp */
+      const visMen = g.oldMen.filter((o) => vis(o.y));
+      let pick: typeof visMen[number] | null = null;
+      for (const o of visMen) if (!pick || Math.abs(o.y - g.py) < Math.abs(pick.y - g.py)) pick = o;
+      if (pick) { const o = pick; add(o.x, o.y, () => drawOldMan(ctx, cam, o, spr)); }
+    }
   for (const d of g.dogs) {
     if (!vis(d.y)) continue;
     add(d.x, d.y, () => {
@@ -4377,9 +4392,18 @@ const BO_SPOTS: Record<number, Array<[number, number]>> = {
   4: [[375, -1], [1400, 3], [2125, -1]],
   5: [[340, 4], [900, 0], [1460, 2], [2020, 5]],
 };
+/* Owner dial: Bo appearances kept per Paris level (1-5 = game L6-L10). null = keep all (L1-L3 hook, L5 final = full like L1).
+   Middle level L4 (game L9) thinned to 2 cameos. Never 0. */
+export const BO_PRESENCE_PARIS: Record<number, number | null> = { 1: null, 2: null, 3: null, 4: 2, 5: null };
+function boKeep<T>(list: T[], keep: number | null | undefined): T[] {
+  if (keep === null || keep === undefined || list.length <= keep) return list;
+  const n = Math.max(1, keep), out: T[] = [];
+  for (let k = 0; k < n; k++) out.push(list[Math.round(k * (list.length - 1) / Math.max(1, n - 1))]);
+  return out.filter((x, i) => out.indexOf(x) === i);
+}
 function boSpots(g: Game): BoSpot[] {
   const L = lvlOf(g);
-  return (BO_SPOTS[L] || []).map(([y, line]: [number, number], i: number) => { const key = L + ":" + i; return { y: BO_PLACE.get(key) ?? y, line, key, featured: line >= 0 }; });
+  return boKeep((BO_SPOTS[L] || []), BO_PRESENCE_PARIS[L]).map(([y, line]: [number, number], i: number) => { const key = L + ":" + i; return { y: BO_PLACE.get(key) ?? y, line, key, featured: line >= 0 }; });
 }
 /* APPROACH TRIGGER (Gavin t708u "Really need Bo's voice playing as Perp approaches him"):
    when Bo is clearly ahead of Perp on screen and Perp is closing in (BO_NEAR < ahead <= BO_FAR), that Bo says his line once. */
@@ -4389,6 +4413,7 @@ const BO_DONE: Set<string> = new Set<string>();   // encounters whose line has a
 const BO_CUED: Set<string> = new Set<string>();   // encounters that have queued their line
 const BO_APPROACH_IDX: Set<number> = new Set<number>();
 const BO_OWNER: Map<number, string> = new Map<number, string>(); // clip idx -> encounter key
+const BO_CUED_AT: Map<string, number> = new Map<string, number>();
 let BO_WANDER_RR = 0;
 let BO_VIS_LOG: Array<{ key: string; y: number }> = [];
 function boWanderLine(g: Game): number {
@@ -4419,12 +4444,16 @@ function boApproach(g: Game): void {
     const ahead = sp.y - g.py;
     const owned = [...BO_OWNER.entries()].find(([, k]) => k === sp.key);
     if (BO_CUED.has(sp.key) && owned && g.fellaQ.includes(owned[0])) continue; // already waiting in the queue
+    // the UI empties fellaQ into the voice director every frame, so the check above never holds: re-cue a waiting encounter at most every 0.5 s
+    // (before, it re-requested ~60x a second until the clip started). A dropped request is still retried, so the line is not lost.
+    if (BO_CUED.has(sp.key) && g.time - (BO_CUED_AT.get(sp.key) ?? -99) < 0.5) continue;
     if (ahead > BO_FAR || ahead < BO_NEAR) continue;
     const line = sp.featured ? sp.line : boWanderLine(g);
     const idx = BO_VOICE_INDEX + line;
     if (g.fellaQ.includes(idx)) continue; // that clip is already pending elsewhere: retry next frame
     boQueueApproach(g, idx);
     BO_CUED.add(sp.key); BO_OWNER.set(idx, sp.key);
+    BO_CUED_AT.set(sp.key, g.time);
     if (sp.featured && g.boFired.indexOf(sp.line) < 0) { g.boFired.push(sp.line); pop(g, g.px, g.py, "BO BY-THEN!", "#ffd63c", 44); }
   }
 }

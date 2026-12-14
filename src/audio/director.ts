@@ -76,6 +76,17 @@ const PARIS_POOLS: Record<string, number[]> = {
   rabble: [12, 13, 14, 15, 16], mackerel: [21, 10, 11], lebiro: [8, 9, 20], tinfoil: [39, 40], perp: [17, 18, 19],
 };
 const MK1_POOLS: Record<string, number[]> = { karen: [12, 13, 14], tinfoil: [15, 16] };
+/* Bo pacing (Gavin 14 Dec 22:19 / 22:23): Bo = "bo" (Bo By-then, Paris) and "oldbo" (the old fellas = Old Bo, Mk 1).
+   Owner dial: minimum seconds between two Bo line STARTS, per level. Early levels + the final level use the base gap; the middle levels are longer.
+   A Bo trigger that fires inside the gap is skipped silently (never queued). Other characters unaffected. */
+export const BO_LINE_COOLDOWN_S: { mk1: number[]; paris: number[] } = {
+  mk1:   [25, 25, 25, 45, 25], // L1 L2 L3 L4 L5(final)
+  paris: [25, 25, 25, 45, 25], // L6 L7 L8 L9 L10(final)
+};
+export function boCooldownS(w: World, lvl: number): number { const a = w === "mk1" ? BO_LINE_COOLDOWN_S.mk1 : BO_LINE_COOLDOWN_S.paris; const i = w === "mk1" ? lvl - 1 : lvl - 6; return a[Math.max(0, Math.min(a.length - 1, i))]; }
+export const isBo = (ch: string): boolean => ch === "bo" || ch === "oldbo";
+/* Mk 1 Old Bo: 6 agreed statements, clip n and n+6 are the same statement in two takes. */
+const OLDBO_STATEMENTS = [0, 1, 2, 3, 4, 5];
 /* Story follow-ups that land right after their setup line */
 const PARIS_CHAIN = new Set<number>([28, 57, 58, 66]);
 
@@ -154,6 +165,9 @@ export class VoiceDirector {
     const ch = o.ch || (o.clip !== undefined ? this.byClip.get(o.clip) : undefined);
     if (!ch) return;
     const d = this.cast[ch]; if (!d) return;
+    if (isBo(ch) && o.now - (this.lastAt.get(ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000) {
+      const w = window as unknown as { __pbBoSkipped?: number }; w.__pbBoSkipped = (w.__pbBoSkipped || 0) + 1; return; // Bo cooldown: skip silently
+    }
     let clip = o.clip;
     if (clip === undefined) { const pool = this.pools[ch]; if (!pool) return; clip = pool[0]; }
     const chain = this.w === "paris" && PARIS_CHAIN.has(clip);
@@ -167,6 +181,7 @@ export class VoiceDirector {
   }
   /** no-repeat shuffle bag for interchangeable lines; never the same line twice in a row, even across a reshuffle */
   draw(ch: string, want: number, forced: boolean): number {
+    if (ch === "oldbo" && this.w === "mk1") return this.drawOldBo(want);
     const pool = this.pools[ch];
     if (forced && this.w === "mk1" && pool && pool.length > 1 && pool.includes(want) && this.lastLine.get(ch) === want) want = pool.find((c: number) => c !== want) as number; // 15 Dec: a forced engine cue (Tinfoil told/wake) never repeats the line just played
     if (forced || !pool || !pool.includes(want)) return want;
@@ -180,6 +195,20 @@ export class VoiceDirector {
     let c = bag.shift() as number;
     if (this.w === "mk1" && c === this.lastLine.get(ch) && pool.length > 1) { const alt = pool.find((x: number) => x !== c) as number; const k = bag.indexOf(alt); if (k >= 0) bag[k] = c; c = alt; } // 15 Dec: never the same line twice in a row, even when a forced cue played it without using the bag
     this.bags.set(ch, bag); return c;
+  }
+  /** Old Bo shuffle bag over the 6 statements: every statement once before any repeat, never the same statement twice in a row across a refill. Takes alternate per statement. */
+  oldboBag: number[] = []; oldboLast = -1; oldboTake: boolean[] = [false, false, false, false, false, false];
+  drawOldBo(want: number): number {
+    if (this.oldboBag.length === 0) {
+      this.oldboBag = OLDBO_STATEMENTS.slice();
+      for (let i = this.oldboBag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = this.oldboBag[i]; this.oldboBag[i] = this.oldboBag[j]; this.oldboBag[j] = t; }
+      if (this.oldboBag[0] === this.oldboLast) { const t = this.oldboBag[0]; this.oldboBag[0] = this.oldboBag[1]; this.oldboBag[1] = t; }
+    }
+    const st = this.oldboBag.shift() as number;
+    this.oldboLast = st;
+    this.oldboTake[st] = !this.oldboTake[st];
+    void want;
+    return st + (this.oldboTake[st] ? 6 : 0);
   }
   expire(now: number): void {
     // a character's FIRST line of the level waits a little longer (UNHEARD_STALE_S) so everyone gets heard; repeats use the normal stale times
@@ -234,6 +263,7 @@ export class VoiceDirector {
       if (sinceStart < Math.max(this.lvlGap, (p.prio === 2 ? DIRECTOR.GAP_BOSS_S : DIRECTOR.GAP_S) * this.baseGapMul)) return false;
       const d = this.cast[p.ch];
       if (now - (this.lastAt.get(p.ch) ?? -1e9) < d.cd * 1000) return false;
+      if (isBo(p.ch) && now - (this.lastAt.get(p.ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000) return false;
       if (p.prio === 1 && (this.bigUsed >= this.budget() + 2 || py - this.lastBigPy < spread)) return false;
       if (p.prio === 1 && this.lastLine.get(p.ch) === p.clip && !this.pools[p.ch]) return false; // a forced line never twice in a row
       return true;
@@ -278,6 +308,7 @@ export class VoiceDirector {
         if (!h) { let bd = 60; for (const o of g.oldMen) { const d = Math.abs((this.omY0.get(o) ?? o.y) - m0.y); if (d < bd) { bd = d; h = o as unknown as Ent; } } if (h) this.mkHz.set(m.id, h); }
         if (!h) continue;
         const ahead = h.y + m.dy - g.py;
+        if ((h as { boHeld?: boolean }).boHeld && ahead > -24) continue; // held back (one Old Bo on screen at a time): not drawn, so he does not speak
         if (ahead < m.lead && ahead > -24) {
           this.mkFired.add(m.id);
           if (Math.abs(h.x + m.dx - g.px) < m.reach && (!m.extra || recent() < this.mk.lpmCap)) { g.voiceQ.push(Math.max(2, g.manSeen ?? 2)); log(m, g.py); }

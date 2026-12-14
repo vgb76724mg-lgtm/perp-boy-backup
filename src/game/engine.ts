@@ -16,6 +16,24 @@ import { rollBritish } from "../npcs/parade";
 import { drawWheelie, drawCone, drawWorks } from "../npcs/parade";
 import { tinfoilCue } from "../npcs/tinfoil";
 import { STAGES } from "../levels";
+/* Owner dial (Gavin 14 Dec 22:23): Old Bo (old fellas) appearances kept per Mk 1 level. null = all (L1-L3 hook, L5 final full). Middle L4 thinned (already 1). Never 0. */
+/* One-at-a-time rule: Old Bo fellas that are inside the view but NOT the one nearest Perp are held back (not drawn, can't bump Perp, don't speak).
+   A held fella is released as soon as he becomes the nearest one in view. */
+const BO_HELD: WeakSet<object> = new WeakSet<object>();
+function boRefreshHeld(g: { py: number; oldMen: Array<{ x: number; y: number }> }): void {
+  const inView = g.oldMen.filter((o) => { const a = o.y - g.py; return a > -200 && a < 600; }); // = vis(): anything the draw pass would draw
+  let pick: { y: number } | null = null;
+  for (const o of inView) if (!pick || Math.abs(o.y - g.py) < Math.abs(pick.y - g.py)) pick = o;
+  for (const o of g.oldMen) { const held = o !== pick && inView.includes(o); if (held) BO_HELD.add(o); else BO_HELD.delete(o); (o as { boHeld?: boolean }).boHeld = held; }
+}
+export const BO_PRESENCE_MK1: Record<number, number | null> = { 1: null, 2: null, 3: null, 4: 2, 5: null };
+function boThinOldMen<T>(id: number, list: T[]): T[] {
+  const keep = BO_PRESENCE_MK1[id];
+  if (keep === null || keep === undefined || list.length <= keep) return list;
+  const n = Math.max(1, keep), out: T[] = [];
+  for (let k = 0; k < n; k++) out.push(list[Math.round(k * (list.length - 1) / Math.max(1, n - 1))]);
+  return out.filter((x, i) => out.indexOf(x) === i);
+}
 
 export { STAGES, RIDE_KEYS, W, H, AHEAD, AX, AY, DX, DY };
 export type { Phase, SoundName, HoldKey, StageConfig, RideKey, Pt };
@@ -82,7 +100,7 @@ export function newGame(st: StageConfig): Game {
     lots,
     cars: st.cars.map((c: CarSpawn): Car => ({ kind: c.kind, x: c.oncoming ? 60 : 104, y: c.y, vy: c.oncoming ? -st.carSpeedOncoming : st.carSpeedSame, active: false, honked: false })),
     mowers: st.mowerLots.map((i: number, j: number): Mower => ({ x: -40, y: lots[i].yL + 54 + ((st.mowerNudge && st.mowerNudge[j]) || 0), dir: 1 })),
-    oldMen: st.oldMen.map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, chaser: (st.oldMen.some((q: OldManSpawn) => q.crazy) ? !!o.crazy : i === st.oldMen.length - 1), script: st.id === 5 ? i : -1 })),
+    oldMen: boThinOldMen(st.id, st.oldMen).map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, chaser: (st.oldMen.some((q: OldManSpawn) => q.crazy) ? !!o.crazy : i === st.oldMen.length - 1), script: st.id === 5 ? i : -1 })),
     manSeen: 0, voiceQ: [], shoutQ: [], foilQ: [], fellaQ: [],
     dogs: st.dogLots.map((i: number): Dog => ({ homeX: -118, homeY: lots[i].yL + 42, x: -118, y: lots[i].yL + 42, h: 5, state: "sit", barkT: 0, chaseT: 0, anim: 0 })),
     grates: st.grates.map((y: number): Spot => ({ x: 41, y, taken: false })),
@@ -308,6 +326,7 @@ export function update(g: Game, inp: Input, dt: number, sfx: (n: SoundName) => v
       g.parts.push({ x: m.x + m.dir * 6, y: m.y - 4, h: 3, vx: m.dir * (10 + Math.random() * 25), vy: (Math.random() - 0.5) * 30, vh: 50 + Math.random() * 30, life: 0.5, color: Math.random() < 0.5 ? "#8cf06a" : "#3ec84a", size: 2 });
     }
   }
+  boRefreshHeld(g);
   for (const m of g.oldMen) {
     const mAhead = m.y - g.py;
     if (m.stun > 0) {
@@ -368,7 +387,7 @@ export function update(g: Game, inp: Input, dt: number, sfx: (n: SoundName) => v
     // Level 5: speak when you actually meet him, and only from his scripted line (01..06 in order).
     // Other levels: the line fires once his whole sprite is inside the play canvas.
     const meet = g.stage.id === 5 && m.script >= 0 && (m.y - g.py) < 130 && (m.y - g.py) > 20;
-    if (!m.seen && (meet || (g.stage.id !== 5 && manOnScreen(m.x, m.y, g.py)))) {
+    if (!BO_HELD.has(m) && !m.seen && (meet || (g.stage.id !== 5 && manOnScreen(m.x, m.y, g.py)))) {
       m.seen = true; m.entered = true;
       g.manSeen += 1;
       if (m.script >= 0) g.fellaQ.push(m.script);
@@ -420,7 +439,7 @@ export function update(g: Game, inp: Input, dt: number, sfx: (n: SoundName) => v
       for (const c of g.cars) if (c.active && Math.abs(g.px - c.x) < 14 && Math.abs(g.py - c.y) < 24) crash(g, sfx);
       for (const m of g.mowers) if (Math.abs(g.px - m.x) < 10 && Math.abs(g.py - m.y) < 9) crash(g, sfx);
       for (const o of g.oldMen) {
-        if (o.stun <= 0 && Math.abs(g.px - o.x) < 9 && Math.abs(g.py - o.y) < 9) {
+        if (!BO_HELD.has(o) && o.stun <= 0 && Math.abs(g.px - o.x) < 9 && Math.abs(g.py - o.y) < 9) {
           const wasUp = g.crashT <= 0 && g.invuln <= 0;
           crash(g, sfx);
           // he knocks you off, then stands gloating (dizzy) for a moment so he can't chain-crash you
@@ -2440,7 +2459,11 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
   for (const bar of g.barriers) if (vis(bar.y)) add(bar.x, bar.y, () => drawBarrier(ctx, cam, bar));
   for (const c of g.cars) if (vis(c.y)) add(c.x, c.y - 24, () => drawCar(ctx, cam, c));
   for (const m of g.mowers) if (vis(m.y)) add(m.x, m.y, () => drawMower(ctx, cam, m, t));
-  for (const o of g.oldMen) if (vis(o.y)) add(o.x, o.y, () => drawOldMan(ctx, cam, o, spr));
+  { /* HARD CAP: never more than ONE Old Bo on screen at a time - draw only the one nearest Perp */
+      boRefreshHeld(g);
+      for (const o of g.oldMen) if (vis(o.y) && !BO_HELD.has(o)) add(o.x, o.y, () => drawOldMan(ctx, cam, o, spr));
+      (window as unknown as { __pbBoDrawn: number }).__pbBoDrawn = g.oldMen.filter((o) => { const a = o.y - g.py; return a > -200 && a < 600 && !BO_HELD.has(o); }).length;
+    }
   for (const d of g.dogs) {
     if (!vis(d.y)) continue;
     add(d.x, d.y, () => {
