@@ -1291,7 +1291,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     cursor: "pointer",
     lineHeight: 1.25,
   });
-  const overlayLabel = phase === "start" ? (showBoard ? "" : RIOT && stageIdx === 4 ? "🔥 START FRENCH RIOT SEASON" : "▶ START L" + (stageIdx + 6)) : phase === "clear" && victory ? "🏆 PLAY AGAIN ▶" : phase === "paused" ? "RESUME" : phase === "over" ? "PLAY AGAIN" : phase === "clear" ? (stageIdx < STAGES.length - 1 ? "NEXT: LEVEL " + (stageIdx + 2) + " ▶" : "🎢 BONUS ROUND ▶") : "";
+  const overlayLabel = phase === "start" ? (showBoard ? "" : RIOT && stageIdx === 4 ? "🔥 START FRENCH RIOT SEASON" : "▶ START L" + (stageIdx + 6)) : phase === "clear" && victory ? "🏆 PLAY AGAIN ▶" : phase === "paused" ? "RESUME" : phase === "over" ? "PLAY AGAIN" : phase === "clear" ? (stageIdx < STAGES.length - 1 ? "NEXT: LEVEL " + (stageIdx + 7) + " ▶" : "🎢 BONUS ROUND ▶") : "";
   const onScoreboard = phase === "over" || phase === "clear" || (phase === "start" && showBoard);
   const clearedAll = phase === "clear" && stageIdx >= STAGES.length - 1 ? true : phase === "start" && stats.clearedAll;
   const shareScore = phase === "over" || phase === "clear" ? Math.floor(gameRef.current.score) : stats.lastScore;
