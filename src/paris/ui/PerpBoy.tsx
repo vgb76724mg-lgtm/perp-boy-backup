@@ -25,6 +25,8 @@ function saveUnlocked(n: number): void { try { window.localStorage.setItem(UNLOC
 import LegalFooter from "./LegalFooter";
 import { SponsorCard } from "../../traffic/Doors";
 import DailyPerpEnd from "../../shareC/DailyPerpEnd";
+import InstallTip, { installTipEligible, inXBrowser } from "../../traffic/InstallTip";
+import { isStandalone } from "../../traffic/traffic";
 import { DIFFS, DIFF_ORDER, MUSIC_TRACKS, loadSettings, saveSettings, setDiffTune, trackFor, levelKey, levelTitle } from "../game/settings";
 import type { Difficulty, GameSettings } from "../game/settings";
 import {
@@ -371,6 +373,10 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const raisePx = Math.round(raiseMm * 3.78);
   // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-18 mm; drag up = raise more.
   const dockRowRef = useRef<HTMLDivElement | null>(null);
+  /* Get the app install tip: auto once per phone (never in the installed app); in X's in-app browser it waits until the ride starts and the flash hints finish. */
+  const [getAppOn, setGetAppOn] = useState<boolean>(false);
+  const getAppAuto = useRef<boolean>(false);
+  const openGetApp = useCallback((): void => { setGetAppOn(true); }, []);
   /* r4d first-time flash hints */
   const [flashHint, setFlashHint] = useState<FlashHint | null>(null);
   const flashQueue = useRef<FlashHint[]>([]);
@@ -462,6 +468,22 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   useEffect(() => { if (timed && phase !== "playing") flushTime(); }, [phase, timed, flushTime]);
   useEffect(() => { if (freeTime) { pendingSecsRef.current = 0; setPendingSecs(0); } }, [freeTime?.used]);
   const [introOn, setIntroOn] = useState<boolean>(Boolean(intro));
+  useEffect(() => {
+    if (getAppAuto.current || !installTipEligible()) return;
+    if (!(true)) return;
+    if (inXBrowser()) {
+      if (phase !== "playing") return;
+      const t = window.setInterval(() => {
+        if (document.querySelector('[data-testid^="flash-"]')) return;
+        window.clearInterval(t);
+        if (!getAppAuto.current && installTipEligible()) { getAppAuto.current = true; setGetAppOn(true); }
+      }, 300);
+      const d = window.setTimeout(() => { /* let the flashes start first */ }, 0);
+      return () => { window.clearInterval(t); window.clearTimeout(d); };
+    }
+    if (introOn) { getAppAuto.current = true; setGetAppOn(true); }
+    return undefined;
+  }, [phase, flashHint, introOn]);
   useEffect(() => () => { flushTime(); try { void audioRef.current?.close(); } catch { /* ignore */ } }, [flushTime]);
   const setPrefs = useCallback((upd: (p: Prefs) => Prefs): void => {
     setPrefsState((prev: Prefs) => {
@@ -1857,6 +1879,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           <div data-testid={"flash-" + flashHint.id} onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.stopPropagation(); dismissFlash(); }} style={flashHint.spot === "settings" ? { ...flashStyle(flashHint.spot, flashTop), zIndex: 90 } : flashStyle(flashHint.spot, flashTop)}>{flashHint.text}</div>
         </>
       )}
+      {getAppOn && !isStandalone() && <InstallTip onClose={() => setGetAppOn(false)} />}
+      {introOn && !isStandalone() && !getAppOn && <button data-testid="get-app-btn" onClick={openGetApp} style={{ position: "fixed", right: 10, top: "calc(env(safe-area-inset-top, 0px) + 8px)", zIndex: 85,  ...noSelect, minHeight: 30, padding: "0 10px", borderRadius: 999, border: "1.5px solid #ffd166", background: "rgba(20,16,10,0.85)", color: "#ffd166", fontFamily: theme.font.family, fontWeight: 800, fontSize: 11, cursor: "pointer" }}>📲 Get the app</button>}
       <LegalFooter />
     </div>
   );
