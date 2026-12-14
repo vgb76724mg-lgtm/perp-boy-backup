@@ -40,7 +40,7 @@ h2{font-family:Bungee,"Arial Black",Impact,sans-serif;font-weight:400;font-size:
 .scene .tag{position:absolute;left:52%;top:22%;font-family:Bungee,"Arial Black",Impact,sans-serif;font-size:clamp(14px,4.6vw,20px);color:#ffd166;text-shadow:2px 2px 0 #000;line-height:1.05;text-align:left}
 .phone{position:absolute;right:4%;bottom:0;width:24%}
 .note{margin-top:12px;font-size:13px;line-height:1.45;color:#fff;font-weight:700}
-.foot{text-align:center;font-size:12px;color:#8a8068}
+.tvslot[hidden]{display:none}.tvslot{display:inline-flex;align-items:center;justify-content:center;margin-top:14px;min-height:50px;padding:0 22px;border-radius:12px;background:#fff;color:#0a1a6b;border:3px solid #cfe0ff;font-family:Bungee,"Arial Black",Impact,sans-serif;font-size:22px;text-decoration:none}.foot{text-align:center;font-size:12px;color:#8a8068}
 .foot a{color:#e9d8a6}
 </style></head>
 <body><main class="w">
@@ -110,6 +110,7 @@ h2{font-family:Bungee,"Arial Black",Impact,sans-serif;font-weight:400;font-size:
         <circle cx="66" cy="138" r="12" fill="#ffd166" stroke="#06124f" stroke-width="2"/>
       </svg>
     </div>
+    <a class="tvslot" id="tvslot" data-testid="slot-tv" href="#" hidden>&#128250; PLAY ON TV</a>
     <p class="note">Play on a big screen today: open the link in your TV's browser or screen-mirror your phone.</p>
   </section>
 
@@ -153,6 +154,12 @@ h2{font-family:Bungee,"Arial Black",Impact,sans-serif;font-weight:400;font-size:
     try { fetch("/api/event",{method:"POST",credentials:"include",keepalive:true,headers:{"content-type":"application/json"},body:JSON.stringify({kind:"install_tip",src:("installclick-" + variant).slice(0,24)})}).catch(function(){}); } catch(e){}
     if(!bip) return; try{ bip.prompt(); bip.userChoice.then(function(){ btn.classList.remove("on"); bip = null; }); }catch(e){} });
   window.addEventListener("appinstalled", function(){ btn.classList.remove("on"); });
+  fetch("/api/link-slots", {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
+    var t = j && j.tv; if (!t || !t.show || !t.url) return;
+    var a = document.getElementById("tvslot"); a.href = t.url;
+    if (/^https?:/i.test(t.url) && t.url.indexOf(location.origin) !== 0) { a.target = "_blank"; a.rel = "noopener"; }
+    a.hidden = false;
+  }).catch(function(){});
   if ("serviceWorker" in navigator) window.addEventListener("load", function(){ navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(function(){}); });
 })();
 </script>

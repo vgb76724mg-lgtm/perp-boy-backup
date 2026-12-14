@@ -194,6 +194,22 @@ async function dropEnabled() {
   return rows.length === 0 ? true : rows[0].value !== "false";
 }
 
+
+/** PLAY ON TV link slot (future /tv mode): URL + on/off, saved in app_settings by the owner on /host. Default empty + off. */
+async function tvSlot() {
+  let v = {};
+  try { v = JSON.parse((await readSetting("link_slot_tv")) || "{}"); } catch { v = {}; }
+  const url = typeof v.url === "string" ? v.url : "";
+  return { url, enabled: v.enabled === true };
+}
+function cleanSlotUrl(raw) {
+  const u = String(raw || "").trim();
+  if (u === "") return "";
+  if (/^\/(?!\/)[^\s"'<>]*$/.test(u) && u.length <= 300) return u;
+  try { const x = new URL(u); if ((x.protocol === "https:" || x.protocol === "http:") && u.length <= 500) return u; } catch { /* bad */ }
+  return null;
+}
+
 async function readSetting(name) {
   const rows = await sql("select value from app_settings where name = $1", [name]);
   return rows[0] ? String(rows[0].value) : "";
@@ -603,6 +619,23 @@ async function handleApi(req, res, url) {
     return json(res, 200, { enabled: await dropEnabled(), ...(await dropStats()), link: publicOrigin(req) + "/play" });
   }
 
+  if (req.method === "GET" && url.pathname === "/api/host/link-slots") {
+    return json(res, 200, { tv: await tvSlot() });
+  }
+  if (req.method === "POST" && url.pathname === "/api/host/link-slots") {
+    const cur = await tvSlot();
+    const next = { url: cur.url, enabled: cur.enabled };
+    if ("url" in body) {
+      const u = cleanSlotUrl(body.url);
+      if (u === null) return json(res, 400, { error: "bad-url" });
+      next.url = u;
+    }
+    if ("enabled" in body) next.enabled = body.enabled === true;
+    if (next.enabled && next.url === "") next.enabled = false;
+    await saveSetting("link_slot_tv", JSON.stringify(next));
+    return json(res, 200, { tv: next });
+  }
+
   if (req.method === "POST" && url.pathname === "/api/host/revoke") {
     await sql("update passes set status = 'revoked' where id = $1 and status in ('unused', 'active')", [String(body.id || "")]);
     return json(res, 200, { ok: true });
@@ -771,6 +804,13 @@ const server = createServer(async (req, res) => {
         icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" }, { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" }, { src: "/icons/maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" }, { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }] };
       res.writeHead(200, { "content-type": "application/manifest+json", "cache-control": "no-cache" });
       res.end(JSON.stringify(m));
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/link-slots") {
+      const tv = await tvSlot();
+      const body = JSON.stringify({ tv: { show: tv.enabled && tv.url !== "", url: tv.enabled ? tv.url : "" } });
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(body);
       return;
     }
     if (url.pathname.startsWith("/api/")) {

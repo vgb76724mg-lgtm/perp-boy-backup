@@ -417,6 +417,7 @@ export function HostApp() {
       <div style={{ width: "min(720px, 100%)", margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ color: "#ffd23f", fontWeight: 800, letterSpacing: "0.06em" }}>PERP BOY HOST</div>
         <StatsPanel />
+        <TvSlotPanel />
         <div data-testid="public-drop" style={{ background: "#121826", border: "2px solid " + (drop?.enabled === false ? "#ff6b6b" : "#5cf59a"), borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div style={{ fontWeight: 800, letterSpacing: "0.06em" }}>PUBLIC X DROP: <span style={{ color: drop?.enabled === false ? "#ff8a8a" : "#5cf59a" }}>{drop ? (drop.enabled ? "ON" : "OFF") : "…"}</span></div>
@@ -481,6 +482,37 @@ export function HostApp() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Owner-only PLAY ON TV link slot: paste the TV link and switch it on; off + empty by default. Shown on /app and the install pop-up only when on with a URL. */
+function TvSlotPanel() {
+  const [slot, setSlot] = useState<{ url: string; enabled: boolean } | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [msg, setMsg] = useState("");
+  const load = async (): Promise<void> => {
+    const res = await fetch("/api/host/link-slots", { credentials: "include" });
+    if (res.ok) { const j = await res.json() as { tv: { url: string; enabled: boolean } }; setSlot(j.tv); }
+  };
+  useEffect(() => { void load(); }, []);
+  const save = async (patch: { url?: string; enabled?: boolean }): Promise<void> => {
+    const res = await fetch("/api/host/link-slots", { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+    if (res.ok) { const j = await res.json() as { tv: { url: string; enabled: boolean } }; setSlot(j.tv); setDraft(null); setMsg("Saved."); }
+    else setMsg("Could not save: use a full https:// link or a path like /tv.");
+  };
+  const url = draft ?? slot?.url ?? "";
+  return (
+    <div data-testid="tv-slot-panel" style={{ background: "#121826", border: "2px solid " + (slot?.enabled ? "#5cf59a" : "#2a3144"), borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <div style={{ fontWeight: 800, letterSpacing: "0.06em" }}>📺 PLAY ON TV BUTTON: <span style={{ color: slot?.enabled ? "#5cf59a" : "#9aa3b2" }}>{slot ? (slot.enabled ? "ON" : "OFF") : "…"}</span></div>
+        <button data-testid="tv-slot-toggle" onClick={() => void save({ url, enabled: !(slot?.enabled ?? false) })} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: "none", background: slot?.enabled ? "#ff6b6b" : "#5cf59a", color: "#0b0907", fontWeight: 800 }}>{slot?.enabled ? "SWITCH OFF" : "SWITCH ON"}</button>
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <input data-testid="tv-slot-url" value={url} onChange={(e) => setDraft(e.target.value)} placeholder="/tv or https://…" autoCapitalize="none" style={{ flex: 1, minWidth: 0, minHeight: 44, borderRadius: 10, border: "1px solid #2a3144", background: "#0b0f17", color: "#f4f6fa", padding: "0 10px" }} />
+        <button data-testid="tv-slot-save" onClick={() => void save({ url })} style={{ minHeight: 44, padding: "0 14px", borderRadius: 10, border: "none", background: "#ffd166", color: "#0b0907", fontWeight: 800 }}>SAVE</button>
+      </div>
+      <div style={{ color: "#9aa3b2", fontSize: 12 }}>Hidden until switched on with a link. Shows on the /app page and the in-game install pop-up. {msg}</div>
     </div>
   );
 }

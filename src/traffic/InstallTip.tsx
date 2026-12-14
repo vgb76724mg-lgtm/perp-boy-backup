@@ -13,6 +13,8 @@ const SMS_BODY = (link: string): string => "Your PERP BOY app 🐸🚲 open in S
 
 export default function InstallTip({ handle, onClose }: { handle: string; onClose: () => void }) {
   const [step, setStep] = useState<1 | 2>(1);
+  const [tvSlot, setTvSlot] = useState<string>("");
+  useEffect(() => { fetch("/api/link-slots", { cache: "no-store" }).then((r) => r.json()).then((j: { tv?: { show?: boolean; url?: string } }) => { if (j?.tv?.show && j.tv.url) setTvSlot(j.tv.url); }).catch(() => undefined); }, []);
   const [copied, setCopied] = useState(false);
   const [, bump] = useState(0);
   const inApp = inAppBrowser();
@@ -79,6 +81,7 @@ export default function InstallTip({ handle, onClose }: { handle: string; onClos
           {textRow}
         </>}
         <button data-testid="install-dismiss" onClick={forever} style={{ background: "none", border: "none", color: "#8a8068", fontSize: 11, cursor: "pointer", marginTop: 2 }}>Don't show this again</button>
+        {tvSlot && <a data-testid="slot-tv" href={tvSlot} {...(/^https?:/i.test(tvSlot) ? { target: "_blank", rel: "noopener" } : {})} style={btn("#f4f6fa", "#0b0907")}>📺 PLAY ON TV</a>}
         <a data-testid="install-more" href="/app" target="_blank" rel="noopener" style={{ color: "#e9d8a6", fontSize: 11, textDecoration: "underline" }}>More info ▸</a>
       </div>
     </div>
