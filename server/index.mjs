@@ -698,6 +698,11 @@ async function serveStatic(req, res, url) {
     await serveIndex(req, res, path.join(dist, "index.html"), "/play");
     return;
   }
+  // /app info page: FREE PLAY, FREE APP DOWNLOAD, TV MODE coming soon (static, text in code)
+  if (url.pathname === "/app" || url.pathname === "/app/") {
+    await serveIndex(req, res, path.join(dist, "app.html"), "/app");
+    return;
+  }
   const decoded = decodeURIComponent(url.pathname);
   const rel = path.normalize(decoded).replace(/^(\.\.(\/|\\|$))+/, "");
   let file = path.join(dist, rel === path.sep ? "index.html" : rel);
@@ -773,6 +778,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === "GET" && (url.pathname === "/play" || url.pathname === "/play/" || url.pathname === "/")) void trackView(req);
+    if (req.method === "GET" && (url.pathname === "/app" || url.pathname === "/app/")) void trackView(req);
     await serveStatic(req, res, url);
   } catch {
     if (!res.headersSent) res.writeHead(500);

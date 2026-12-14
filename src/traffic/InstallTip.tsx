@@ -51,7 +51,7 @@ export default function InstallTip({ handle, onClose }: { handle: string; onClos
     <div data-testid="install-tip" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} style={{ position: "fixed", inset: 0, zIndex: 75, background: "rgba(7,9,15,.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }}>
       <div style={card}>
         <button aria-label="Close" data-testid="install-close" onClick={onClose} style={{ position: "absolute", right: 8, top: 6, background: "none", border: "none", color: "#8a8068", fontSize: 20, cursor: "pointer" }}>✕</button>
-        <div style={{ color: "#ffd166", fontWeight: 900, fontSize: 20, letterSpacing: "0.04em" }}>📲 GET THE PERP BOY APP</div>
+        <div style={{ color: "#ffd166", fontWeight: 900, fontSize: 20, letterSpacing: "0.04em" }}>📲 GET THE FREE INSTANT APP</div>
         {step === 1 ? <>
           <div style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.45 }}>Free, no app store, opens full-screen from your home screen. Your free minutes come with you.</div>
           <a data-testid="install-follow" href={"https://x.com/" + encodeURIComponent(handle || "gav1n444")} target="_blank" rel="noopener" onClick={() => window.setTimeout(() => setStep(2), 400)} style={btn("linear-gradient(180deg,#4ade80,#16a34a)", "#031a0a")}>
@@ -79,6 +79,7 @@ export default function InstallTip({ handle, onClose }: { handle: string; onClos
           {textRow}
         </>}
         <button data-testid="install-dismiss" onClick={forever} style={{ background: "none", border: "none", color: "#8a8068", fontSize: 11, cursor: "pointer", marginTop: 2 }}>Don't show this again</button>
+        <a data-testid="install-more" href="/app" target="_blank" rel="noopener" style={{ color: "#e9d8a6", fontSize: 11, textDecoration: "underline" }}>More info ▸</a>
       </div>
     </div>
   );

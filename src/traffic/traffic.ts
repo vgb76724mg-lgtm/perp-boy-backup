@@ -88,8 +88,10 @@ export async function adoptFromUrl(): Promise<void> {
     if (!sessionStorage.getItem(sessionKey)) {
       sessionStorage.setItem(sessionKey, "1");
       const s = clean(u.searchParams.get("src") || "");
+      const hv = clean(u.searchParams.get("v") || "");
+      const vt = s === "app" && (hv === "plain" || hv === "nocatch" || hv === "offer") ? "-" + hv : ""; // /app headline variant tag
       if (s === "sms" || s === "wa" || s === "mail") logEvent("sms_return", { src: s });
-      else if (s || src !== "direct") logEvent("arrive", { src: s || src });
+      else if (s || src !== "direct") logEvent("arrive", { src: (s || src) + vt });
       if (isStandalone() && !localStorage.getItem("pb_installed_logged")) { localStorage.setItem("pb_installed_logged", "1"); logEvent("install", { src: "app" }); }
     }
   } catch { /* storage blocked */ }

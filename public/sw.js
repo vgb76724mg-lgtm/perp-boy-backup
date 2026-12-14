@@ -13,7 +13,7 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== self.location.origin || never(url.pathname)) return;
   if (req.mode === "navigate" || url.pathname === "/version.json" || url.pathname === "/manifest.webmanifest") {
     e.respondWith(fetch(req).then((res) => {
-      if (res.ok && req.mode === "navigate") { const copy = res.clone(); caches.open(HTML).then((c) => c.put(url.pathname === "/" ? "/" : "/play", copy)); }
+      if (res.ok && req.mode === "navigate" && (url.pathname === "/" || url.pathname === "/play" || url.pathname === "/play/")) { const copy = res.clone(); caches.open(HTML).then((c) => c.put(url.pathname === "/" ? "/" : "/play", copy) /* only / and /play (other pages would overwrite the game shell) */); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then((m) => m || caches.match("/play"))));
     return;
