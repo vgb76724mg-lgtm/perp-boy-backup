@@ -12,11 +12,9 @@ export const stage4: StageConfig = {
     carSpeedOncoming: 88, carSpeedSame: 30,
     hazards: [
       { kind: "pubmate", x: 14, y: 420 },
-      { kind: "tracksuit", x: 34, y: 790 },
       { kind: "granny", x: 12, y: 1120 },
       { kind: "goth", x: 20, y: 1420 },
       { kind: "tinfoil", x: 12, y: 1760 },
-      { kind: "pubmate", x: 18, y: 2160 },
       { kind: "antifaMega", x: 4, y: 1290 },
       { kind: "antifaSign", x: 14, y: 1560 },
       { kind: "karen", x: 11, y: 510 },

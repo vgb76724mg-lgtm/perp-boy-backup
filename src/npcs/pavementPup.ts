@@ -65,14 +65,11 @@ const SPOTS: Record<number, { x: number; y: number; variant: PupVariant }[]> = {
     { x: 30, y: 1720, variant: "rainbow" },
   ],
   4: [
-    { x: 30, y: 700, variant: "spotted" },
     { x: -76, y: 1200, variant: "black" },
     { x: 28, y: 1920, variant: "rainbow" },
   ],
   5: [
-    { x: -78, y: 400, variant: "black" },
     { x: 30, y: 860, variant: "rainbow" },
-    { x: -80, y: 1320, variant: "spotted" },
     { x: 28, y: 1810, variant: "black" },
   ],
 };

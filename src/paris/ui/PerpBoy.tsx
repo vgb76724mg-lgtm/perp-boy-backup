@@ -42,6 +42,9 @@ import {
   MIX_MUSIC,
   MIX_SFX_DIP,
   MIX_VOICE,
+  MIX_OUT_TRIM,
+  STINGER_GAIN,
+  SYNTH_FADER,
   MUSIC_STEP,
   Phase,
   Prefs,
@@ -407,7 +410,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           lim.ratio.setValueAtTime(12, ac.currentTime);
           lim.attack.setValueAtTime(0.003, ac.currentTime);
           lim.release.setValueAtTime(0.12, ac.currentTime);
-          lim.connect(ac.destination);
+          const outTrim = ac.createGain(); outTrim.gain.setValueAtTime(MIX_OUT_TRIM, ac.currentTime); lim.connect(outTrim); outTrim.connect(ac.destination);
           const duck = ac.createGain();
           duck.gain.setValueAtTime(1, ac.currentTime);
           duck.connect(lim);
@@ -899,7 +902,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         if (mode !== "menu" && mode !== "synth" && inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } } // each run's level track starts from the top
         if (inEl && inEl.paused) ensurePlaying(inEl);
         if (mode === "synth") { synthOn = true; step = 0; next = ac.currentTime + 0.05; }
-        fadeTo(inG, mode === "synth" ? 1 : mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN, mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
+        fadeTo(inG, mode === "synth" ? SYNTH_FADER : mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN, mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
       }
       // Level 5 (Chaos Street) only: the 12/21 instrumental fader follows the ride progress (whisper -> agreed volume). Levels 1-4 never enter this branch.
       if (mode === "musketeer" && !pendingIn && isRide && inG && gameRef.current.stage.id === 5 && nowMs >= inAt + 300) {
@@ -989,7 +992,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           else if (!voiceActiveRef.current) {
             const cue = g.foilQ[0];
             const idx = cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX;
-            if (playVoice(idx, 1, 1.12)) g.foilQ.shift();
+            if (playVoice(idx, 1, 1)) g.foilQ.shift();
           }
         }
         if (smellFishDueRef.current > 0 && performance.now() >= smellFishDueRef.current) {
@@ -1026,7 +1029,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               const srcNode = voiceSrcRef.current.get(sel);
               const hp = voiceHpRef.current;
               if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* default output */ } }
-              if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * 1.15, ac.currentTime);
+              if (ac && vg) vg.gain.setValueAtTime(STINGER_GAIN, ac.currentTime);
               sel.muted = false;
               sel.currentTime = 0;
               stingerActiveRef.current = true;

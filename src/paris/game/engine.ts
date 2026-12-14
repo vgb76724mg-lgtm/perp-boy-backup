@@ -1061,7 +1061,7 @@ export function karenVocal(id: number): KarenVocal { return KAREN_VOCAL[clamp(id
 export let karenVoiceRR = 0;               // persists across levels / restarts so the rotation keeps cycling
 export let lastFascistClip = -1;           // last FASCIST! clip actually played (Karen or Antifa Megaphone) so a Karen never repeats it back-to-back
 export const FASCIST_CLIP0 = 12;           // voice element index of the first "FASCIST!" clip (after the 12 old-guy clips)
-export const FASCIST_TRIM: number[] = [1.15, 1.30, 1.15]; // shrill / megaphone / raspy, boosted to cut cleanly through L2/L4/L5 gameplay music
+export const FASCIST_TRIM: number[] = [1, 1, 1]; // shrill / megaphone / raspy, boosted to cut cleanly through L2/L4/L5 gameplay music
 export const AF_PAL: Record<string, string> = { ...HZ_PAL, "1": "#2a2a38", "2": "#3e3e50", "3": "#4e4e64", "4": "#24242f", "5": "#5a5a72", "6": "#b3202c", "7": "#7a121c" };
 export const AF_ROWS: Record<string, string[]> = {
   antifaSign: ["....33333....", "...3111113...", "...1111111...", "...1SSSSS1...", "...1SeSeS1...", "...1KKKKK1...", "...1KKKKK1...", "....12221....", "...1211121...", "..S1211121S..", "..S.11111.S..", "....11111....", "....44.44....", "....44.44....", "....KK.KK...."],
@@ -1589,30 +1589,33 @@ export const CHASE_AHEAD = 40;     // strolling speed when level / ahead of Pepi
 export const CHASE_DROP = 44;      // when he is closer behind than the holding gap
 export const CHASE_HOLD_GAP = 62;  // fair following distance behind Pepiboy
 // Locked final-mint audio mix (Sound Mixing Desk screenshots)
-export const MIX_MASTER = 1.36;
-export const MIX_MUSIC = 0.71;
-export const BGM_GAIN = 2.0;
-export const BGM_PLAY_LEVEL = 0.55;   // gameplay: instrumental at 55% of full (down 45%) so SFX, barks, old-guy lines and the stinger stay clear
-export const BGM_FULL_LEVEL = 1.0;    // scoreboard / results / title screen: full instrumental volume
+export const MIX_MASTER = 1.0;
+export const MIX_MUSIC = 1.0;
+export const BGM_GAIN = 5.0;   // SOUND-MATCH: bed = source x0.8 like the trailer (music files are ~-15 LUFS)
+export const BGM_PLAY_LEVEL = 1.0;   // gameplay: instrumental at 55% of full (down 45%) so SFX, barks, old-guy lines and the stinger stay clear
+export const BGM_FULL_LEVEL = 0.386; // title/menu bed deliberately kept at the perfected Mk 1 level (0.386 x BGM_GAIN 5.0 = old 0.309)    // scoreboard / results / title screen: full instrumental volume
 export const BGM_SWITCH_S = 0.35;    // dual-track music: Dark Noir (menus / results / Top 5) <-> 12/21 CB instrumental (gameplay) crossfade time
 // Level 5 (Chaos Street) ONLY: the 12/21 instrumental starts as a moody whisper and swells up to the agreed gameplay volume (factor 1.0 = the normal BGM_GAIN fader x BGM_PLAY_LEVEL bus)
-export const L5_BGM_START = 0.14;    // fader factor at the very start of Level 5 (14% of the agreed volume: audible whisper, not silence)
+export const L5_BGM_START = 0.6;    // fader factor at the very start of Level 5 (14% of the agreed volume: audible whisper, not silence)
 export const L5_BGM_FULL_AT = 0.75;  // reaches 100% of the agreed volume at 75% of the street length (~1875 of 2500 units, roughly 30 s at base speed)
 export function l5BgmFactor(py: number, length: number): number {
   const t = clamp(py / Math.max(1, length * L5_BGM_FULL_AT), 0, 1);
   return L5_BGM_START + (1 - L5_BGM_START) * t * t * (3 - 2 * t); // smoothstep ease: gentle start, gentle landing
 }
 export const BGM_LEVEL_RAMP_S = 0.38; // smooth swell / dip between the two levels       // Stage 2 BGM MP3 trim into the music bus (matched by ear/LUFS to the old synth level)
-export const MIX_VOICE = 0.30;     // Star Wars droid clips are baked ~10 dB hotter than the old Toon Gremlin clips: 0.74 x 0.376 (-8.5 dB trim) keeps them just below the arcade SFX
-export const MIX_DUCK = 0.32;      // music dips cleanly to 0.32 (~-10 dB) while any NPC voice plays so L1-L4 voices pop like L5
-export const DUCK_IN_S = 0.06;     // ...over 60 ms
-export const DUCK_OUT_S = 0.35;    // ...and recovers to 1.0 over 350 ms when the line ends
-export const MIX_SFX_DIP = 0.70;   // arcade SFX dip ~-3 dB while a voice line is playing
-export const VOICE_HP_HZ = 150;    // high-pass on the voice bus so his words cut through without muddying the bass
+export const STINGER_GAIN = 0.345; // 12/21 stinger keeps its CURRENT level (old file, old gain) until Gavin approves the louder one
+export const SYNTH_FADER = 0.53;   // built-in L1 synth stays exactly as loud as now (bus is now 0.16 vs old 0.085)
+export const MIX_OUT_TRIM = 0.7;  // final output trim after the limiter (-3 dB): measured whole-mix -11.8 LUFS / peak -0.7 dBFS without it, trailer target -14 LUFS / peak <= -3 dBFS
+export const MIX_VOICE = 1.0;     // Star Wars droid clips are baked ~10 dB hotter than the old Toon Gremlin clips: 0.74 x 0.376 (-8.5 dB trim) keeps them just below the arcade SFX
+export const MIX_DUCK = 0.355;      // music dips cleanly to 0.32 (~-10 dB) while any NPC voice plays so L1-L4 voices pop like L5
+export const DUCK_IN_S = 0.08;     // ...over 60 ms
+export const DUCK_OUT_S = 0.30;    // ...and recovers to 1.0 over 350 ms when the line ends
+export const MIX_SFX_DIP = 0.50;   // arcade SFX dip ~-3 dB while a voice line is playing
+export const VOICE_HP_HZ = 90;    // high-pass on the voice bus so his words cut through without muddying the bass
 export const VOICE_STALE_MS = 1200; // a pending line older than this is dropped (only the newest pending line is kept)
 export const VOICE_GAP_MS = 600;   // breather after a line before the next one fires
 // per-clip loudness trim (ebur128 integrated LUFS, normalised to -16.3 LUFS) so all 12 clips sit evenly in the mix
-export const VOICE_TRIM: number[] = [0.977, 0.944, 1, 0.955, 0.933, 0.902, 1.047, 1.047, 1.059, 0.955, 1.096, 1.084];
+export const VOICE_TRIM: number[] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
 export const VOICE_RATE = 1.0;     // droid clips have the locked 0.79x tape speed baked in, so play them at 1.0x
 /* 12-clip unified rotation (100% original audio): clips 0-5 = deep Star Wars droid (baked 0.79x D0 G26, droid_01-06),
    clips 6-11 = halfway match (+7 semitones, same EQ match, half_01-06). Clip n and n+6 say the same line.
