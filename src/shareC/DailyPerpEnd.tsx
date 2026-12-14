@@ -130,7 +130,7 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
         {onExtraLife && !d.clear ? (
           <>
           <button data-testid="dp-extra-life" onClick={() => { if (safeModeOn()) { onExtraLife?.(); return; } void extraLife(); }} style={{ ...btn, top: 518, height: 38, left: 40, right: 40, borderWidth: 3, borderRadius: 999, background: "#ffd23f", color: INK, boxShadow: "0 3px 0 #7a5a00", font: "bold 15px 'DP Oswald', sans-serif", letterSpacing: "0.06em" }}>{safeModeOn() ? "▶ CONTINUE FREE" : "❤️ SHARE FOR AN EXTRA LIFE"}</button>
-        {!!onExtraLife && !d.clear && safeModeOn() && <button data-testid="dp-extra-life-share-optional" onClick={() => void extraLife()} style={{ ...abs, left: 40, right: 40, top: 557, height: 22, background: "transparent", border: "none", color: "#fff6e0", font: "bold 11px 'DP Oswald', sans-serif", letterSpacing: "0.06em", cursor: "pointer", padding: 0 }}>❤️ SHARE FOR AN EXTRA LIFE (optional, nothing locked)</button>}
+        {!!onExtraLife && !d.clear && safeModeOn() && <button data-testid="dp-extra-life-share-optional" onClick={() => void extraLife()} style={{ ...abs, left: 60, right: 60, top: 244, height: 18, background: "rgba(20,16,10,0.82)", border: "1px solid #ffd23f", borderRadius: 9, color: "#ffd23f", textDecoration: "none", font: "bold 11px 'DP Oswald', sans-serif", letterSpacing: "0.06em", cursor: "pointer", padding: 0 }}>❤️ SHARE FOR AN EXTRA LIFE (optional, nothing locked)</button>}
           </>
 
         ) : <div style={{ ...abs, left: 14, right: 14, top: 524, textAlign: "center", font: "italic 15px/1.2 'DP OldI', serif" }}>{ed.quote}</div>}
