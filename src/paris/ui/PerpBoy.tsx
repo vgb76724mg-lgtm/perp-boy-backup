@@ -198,6 +198,60 @@ function RolledPaper(props: { px: number }) {
 const DIFF_COLOR: Record<Difficulty, string> = { 1: "#4fc3ff", 2: "#3ee07a", 3: "#ffd23f", 4: "#ff8a3d", 5: "#ff4d6d" };
 const diffName = (d: Difficulty): string => d + " " + DIFFS[d].label;
 /* ================= Component ================= */
+
+/* r4b: compact draggable Settings. Panel position {x,y} = top-left px, null = centred; remembered in localStorage. */
+type PanelPos = { x: number; y: number };
+const PANEL_POS_KEY = "pb_settings_pos_v1";
+function clampPanelPos(p: PanelPos, w: number, h: number): PanelPos {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  return { x: Math.max(0, Math.min(vw - w, p.x)), y: Math.max(0, Math.min(vh - h, p.y)) };
+}
+function readPanelPos(): PanelPos | null {
+  try { const v = JSON.parse(window.localStorage.getItem(PANEL_POS_KEY) || "null"); if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) return v; } catch { /* ignore */ }
+  return null;
+}
+/* hide the canvas "PAUSED / TAP TO RESUME" overlay while Settings is open (the game stays paused; closing Settings resumes as before) */
+let HIDE_PAUSE_UI = false;
+let pausePatchDone = false;
+function installPauseHide(): void {
+  if (pausePatchDone || typeof CanvasRenderingContext2D === "undefined") return;
+  pausePatchDone = true;
+  const P = CanvasRenderingContext2D.prototype;
+  const ft = P.fillText, fr = P.fillRect;
+  P.fillText = function (this: CanvasRenderingContext2D, s: string, x: number, y: number, mw?: number): void {
+    if (HIDE_PAUSE_UI && (s === "PAUSED" || s === "TAP TO RESUME" || s === "PRESS P OR TAP RESUME")) return;
+    if (mw === undefined) ft.call(this, s, x, y); else ft.call(this, s, x, y, mw);
+  } as typeof P.fillText;
+  P.fillRect = function (this: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+    if (HIDE_PAUSE_UI && x === 0 && y === 0 && w === this.canvas.width && h === this.canvas.height && String(this.fillStyle).replace(/\s/g, "") === "rgba(8,4,30,0.72)") return;
+    fr.call(this, x, y, w, h);
+  };
+}
+
+/* r4d: tiny reusable first-time hint. A ~2 s flash (quick fade in/out), once per phone per hint id (localStorage), tap to dismiss, never repeated. */
+type FlashHint = { id: string; text: string; spot: "gap" | "edge" | "settings" };
+const FLASH_KEY = (id: string): string => "pb_flash_" + id + "_v1";
+function flashSeen(id: string): boolean { try { return window.localStorage.getItem(FLASH_KEY(id)) === "1"; } catch { return false; } }
+function markFlashSeen(id: string): void { try { window.localStorage.setItem(FLASH_KEY(id), "1"); } catch { /* ignore */ } }
+function isXInApp(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get("xtip") === "1") return true;
+    const standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || (navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (standalone) return false;
+    return /Twitter/i.test(navigator.userAgent || "");
+  } catch { return false; }
+}
+const XTIP: FlashHint = { id: "x_swipe", text: "\ud83d\udc47 Swipe the X bar down for full screen", spot: "gap" };
+const EDGE_HINT: FlashHint = { id: "edge_raise", text: "\u2195 Slide the right edge to raise controls", spot: "edge" };
+const DRAG_HINT: FlashHint = { id: "settings_drag", text: "\u270b Drag the bar to move Settings", spot: "settings" };
+function flashStyle(spot: FlashHint["spot"], top: number | null): CSSProperties {
+  const base: CSSProperties = { position: "fixed", zIndex: 65, padding: "5px 11px", borderRadius: 999, background: "rgba(8,10,20,0.9)", border: "1.5px solid #ffd23f", color: "#ffd23f", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap", boxShadow: "0 2px 10px rgba(0,0,0,0.45)", animation: "pbFlash2s 2s ease-in-out forwards", cursor: "pointer", touchAction: "manipulation" };
+  if (spot === "gap") return { ...base, left: "50%", transform: "translateX(-50%)", top: top ?? -200 };
+  if (spot === "edge") return { ...base, right: 18, top: "46%" };
+  return { ...base, left: "50%", transform: "translateX(-50%)", top: top ?? -200 };
+}
+const FLASH_CSS = "@keyframes pbFlash2s{0%{opacity:0}15%{opacity:1}75%{opacity:1}100%{opacity:0}}";
+
 export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop, freeTime, onActiveTick, intro, startIdx, onExitWorld1 }: { freeTime?: { used: number; total: number }; onActiveTick?: (seconds: number) => Promise<void>; intro?: boolean; startIdx?: number; onExitWorld1?: () => void; publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
   const onPlayStartRef = useRef(onPlayStart);
   onPlayStartRef.current = onPlayStart;
@@ -285,12 +339,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const sfxRef = useRef<boolean>(settings.sfx);
   const musicPrefRef = useRef<boolean>(settings.music);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
-  /* r4: while the Raise controls slider is dragged, Settings collapses to just the slider row at the top and goes see-through, so the game + controls show underneath; full panel returns ~600 ms after release */
-  const [raisePeek, setRaisePeek] = useState<boolean>(false);
-  const raisePeekT = useRef<number>(0);
-  const peekStart = useCallback((): void => { window.clearTimeout(raisePeekT.current); setRaisePeek(true); }, []);
-  const peekEnd = useCallback((): void => { window.clearTimeout(raisePeekT.current); raisePeekT.current = window.setTimeout(() => setRaisePeek(false), 600); }, []);
-  useEffect(() => { if (!settingsOpen) { window.clearTimeout(raisePeekT.current); setRaisePeek(false); } }, [settingsOpen]);
+  /* r4b: compact, draggable Settings panel */
+  const [panelPos, setPanelPos] = useState<PanelPos | null>(() => (typeof window === "undefined" ? null : readPanelPos()));
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const panelDrag = useRef<{ id: number; dx: number; dy: number } | null>(null);
+  const plumbRef2 = useRef<number | null>(null);
+  useEffect(() => { installPauseHide(); HIDE_PAUSE_UI = settingsOpen; return () => { HIDE_PAUSE_UI = false; }; }, [settingsOpen]);
   const settingsOpenRef = useRef<boolean>(false);
   const settingsPausedRef = useRef<boolean>(false);
   const [runDiff, setRunDiff] = useState<Difficulty>(settings.diff);
@@ -317,6 +371,46 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const raisePx = Math.round(raiseMm * 3.78);
   // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-18 mm; drag up = raise more.
   const dockRowRef = useRef<HTMLDivElement | null>(null);
+  /* r4d first-time flash hints */
+  const [flashHint, setFlashHint] = useState<FlashHint | null>(null);
+  const flashQueue = useRef<FlashHint[]>([]);
+  const flashBusy = useRef<boolean>(false);
+  const flashTimer = useRef<number>(0);
+  const [flashTop, setFlashTop] = useState<number | null>(null);
+  const flashNext = useCallback((): void => {
+    window.clearTimeout(flashTimer.current);
+    const n = flashQueue.current.shift() || null;
+    flashBusy.current = !!n;
+    setFlashHint(n);
+    if (n) flashTimer.current = window.setTimeout(() => flashNext(), 2050);
+  }, []);
+  const askFlash = useCallback((h: FlashHint): void => {
+    if (flashSeen(h.id) || flashQueue.current.some((q) => q.id === h.id)) return;
+    markFlashSeen(h.id);
+    flashQueue.current.push(h);
+    if (!flashBusy.current) flashNext();
+  }, [flashNext]);
+  const dismissFlash = useCallback((): void => { flashNext(); }, [flashNext]);
+  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
+  useEffect(() => {
+    if (!flashHint || flashHint.spot === "edge") { setFlashTop(null); return; }
+    const place = (): void => {
+      const H2 = 28;
+      if (flashHint.spot === "settings") { const pr = panelRef.current ? panelRef.current.getBoundingClientRect() : null; setFlashTop(pr ? pr.top + 28 : null); return; }
+      const cv = canvasRef.current && canvasRef.current.parentElement ? canvasRef.current.parentElement.getBoundingClientRect() : null;
+      const dk = dockRowRef.current ? dockRowRef.current.getBoundingClientRect() : null;
+      if (!cv || !dk) return;
+      if (dk.top - cv.bottom >= H2 + 6) setFlashTop(cv.bottom + (dk.top - cv.bottom - H2) / 2);
+      else setFlashTop(Math.min(dk.bottom + 8, window.innerHeight - 36 - H2));
+    };
+    place();
+    const t = window.setTimeout(place, 120);
+    window.addEventListener("resize", place);
+    return () => { window.clearTimeout(t); window.removeEventListener("resize", place); };
+  }, [flashHint, raiseMm, panelPos]);
+  useEffect(() => { if (phase === "playing" && isXInApp()) askFlash(XTIP); }, [phase, askFlash]);
+  useEffect(() => { if (phase === "playing") askFlash(EDGE_HINT); }, [phase, askFlash]);
+  useEffect(() => { if (settingsOpen) askFlash(DRAG_HINT); }, [settingsOpen, askFlash]);
   const [stripH, setStripH] = useState<number>(200);
   const [plumbOn, setPlumbOn] = useState<boolean>(false);
   const plumbRef = useRef<{ id: number; y0: number; x0: number; mm0: number; engaged: boolean } | null>(null);
@@ -1556,7 +1650,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "center", maxWidth: "100%", pointerEvents: "none" }}><LikePostEnd key={phase} screen={phase === "clear" ? "clear" : "over"} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /><BragOnX rank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} score={Math.floor(gameRef.current.score)} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /></div>
               </div>
             )}
-            {overlayLabel !== "" && (
+            {overlayLabel !== "" && !(settingsOpen && phase === "paused") && (
               <div style={{ position: "absolute", left: 0, right: 0, top: overlayTop, display: "flex", justifyContent: "center", lineHeight: 1.2 }}>
                 <button
                   style={{ ...noSelect, background: "#f5f7fa", color: "#111418", border: "none", borderRadius: 12, fontFamily: theme.font.family, fontWeight: 800, fontSize: 18, letterSpacing: "0.06em", padding: "12px 0", width: "62%", cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" }}
@@ -1604,9 +1698,27 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         );
         return (
           <div data-testid="settings-modal" onPointerDown={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); }}
-            style={{ position: "fixed", inset: 0, zIndex: 70, background: raisePeek ? "rgba(3,5,12,0)" : "rgba(3,5,12,0.78)", display: "flex", alignItems: raisePeek ? "flex-start" : "center", justifyContent: "center", padding: 10, boxSizing: "border-box" }}>
-            <div style={{ width: "100%", maxWidth: 380, maxHeight: "94dvh", overflowY: "auto", boxSizing: "border-box", padding: "14px 14px 12px", borderRadius: 16, background: raisePeek ? "rgba(11,15,28,0.28)" : "linear-gradient(180deg, #161c33 0%, #0b0f1c 100%)", border: "2px solid #c78cff", boxShadow: "0 0 24px rgba(199,140,255,0.35), inset 0 0 18px rgba(199,140,255,0.08)", fontFamily: theme.font.family, color: "#f5f7fa" }}>
-              <div style={{ display: raisePeek ? "none" : undefined }}>
+            style={{ position: "fixed", inset: 0, zIndex: 70, background: "rgba(3,5,12,0)", display: "block", padding: 0, boxSizing: "border-box", pointerEvents: "none" }}>
+            <div ref={panelRef} data-testid="settings-panel-compact" style={{ position: "absolute", pointerEvents: "auto", ...(panelPos ? { left: panelPos.x, top: panelPos.y } : { left: "50%", top: "50%", transform: "translate(-50%, -50%)" }), width: "74vw", maxWidth: 330, height: "72dvh", display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box", padding: "0 8px 8px", borderRadius: 14, background: "rgba(11,15,28,0.86)", backdropFilter: "blur(1px)", border: "2px solid #c78cff", boxShadow: "0 0 24px rgba(199,140,255,0.35), inset 0 0 18px rgba(199,140,255,0.08)", fontFamily: theme.font.family, color: "#f5f7fa" }}>
+              <div data-testid="settings-drag-handle" aria-label="Drag settings" onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.preventDefault(); e.stopPropagation(); const el = panelRef.current; if (!el) return; const r = el.getBoundingClientRect(); panelDrag.current = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top }; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } }}
+                onPointerMove={(e: PointerEvent<HTMLDivElement>): void => { const d = panelDrag.current; const el = panelRef.current; if (!d || d.id !== e.pointerId || !el) return; e.preventDefault(); const r = el.getBoundingClientRect(); setPanelPos(clampPanelPos({ x: e.clientX - d.dx, y: e.clientY - d.dy }, r.width, r.height)); }}
+                onPointerUp={(e: PointerEvent<HTMLDivElement>): void => { if (!panelDrag.current || panelDrag.current.id !== e.pointerId) return; panelDrag.current = null; const el = panelRef.current; if (el) { const r = el.getBoundingClientRect(); const c = clampPanelPos({ x: r.left, y: r.top }, r.width, r.height); setPanelPos(c); try { window.localStorage.setItem(PANEL_POS_KEY, JSON.stringify(c)); } catch { /* ignore */ } } }}
+                onPointerCancel={(): void => { panelDrag.current = null; }}
+                style={{ ...noSelect, flex: "0 0 auto", height: 22, margin: "0 -8px 4px", borderRadius: "12px 12px 0 0", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "grab", touchAction: "none", background: "rgba(199,140,255,0.22)", color: "#e6d4ff", fontSize: 10, fontWeight: 800, letterSpacing: "0.12em" }}>⠿ DRAG TO MOVE ⠿</div>
+              <div style={{ flex: "1 1 auto", minHeight: 0, display: "flex", gap: 6 }}>
+              <div data-testid="plumb-slider" role="slider" aria-label="Raise controls" aria-valuemin={0} aria-valuemax={18} aria-valuenow={raiseMm}
+                onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.preventDefault(); e.stopPropagation(); plumbRef2.current = e.pointerId; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } const r = e.currentTarget.getBoundingClientRect(); const top = r.top + 16, hgt = r.height - 32; changeRaise(Math.round((1 - (e.clientY - top) / hgt) * 18 * 2) / 2); }}
+                onPointerMove={(e: PointerEvent<HTMLDivElement>): void => { if (plumbRef2.current !== e.pointerId) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); const top = r.top + 16, hgt = r.height - 32; changeRaise(Math.round((1 - (e.clientY - top) / hgt) * 18 * 2) / 2); }}
+                onPointerUp={(e: PointerEvent<HTMLDivElement>): void => { if (plumbRef2.current === e.pointerId) plumbRef2.current = null; }}
+                onPointerCancel={(): void => { plumbRef2.current = null; }}
+                style={{ ...noSelect, flex: "0 0 46px", position: "relative", touchAction: "none", borderRadius: 10, background: "rgba(255,255,255,0.05)", border: "1px solid #2a3245", cursor: "ns-resize" }}>
+                <div style={{ position: "absolute", top: 2, left: 0, right: 0, textAlign: "center", fontSize: 9, fontWeight: 900, color: "#8d93a3" }}>18</div>
+                <div style={{ position: "absolute", bottom: 2, left: 0, right: 0, textAlign: "center", fontSize: 9, fontWeight: 900, color: "#8d93a3" }}>0</div>
+                <div style={{ position: "absolute", top: 16, bottom: 16, left: "50%", width: 4, marginLeft: -2, borderRadius: 2, background: "#2f3a52" }} />
+                <div style={{ position: "absolute", bottom: 16, left: "50%", width: 4, marginLeft: -2, borderRadius: 2, height: "calc((100% - 32px) * " + (raiseMm / 18) + ")", background: "#3ee07a" }} />
+                <div data-testid="plumb-knob" style={{ position: "absolute", left: "50%", marginLeft: -17, width: 34, height: 22, marginBottom: 0, borderRadius: 6, background: "#ffd23f", border: "2px solid #111", color: "#111", fontSize: 9, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", bottom: "calc(16px + (100% - 32px) * " + (raiseMm / 18) + " - 11px)" }}>{raiseMm.toFixed(1)}</div>
+              </div>
+              <div style={{ flex: "1 1 auto", minWidth: 0, overflowY: "auto", paddingRight: 2 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <div>
                   <div style={{ fontFamily: "Bungee, " + theme.font.family, fontSize: 20, color: "#c78cff", textShadow: "0 0 10px rgba(199,140,255,0.6)" }}>⚙ SETTINGS</div>
@@ -1614,15 +1726,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 </div>
                 <button data-testid="settings-close" aria-label="Close settings" onClick={closeSettings} style={{ ...noSelect, width: 36, height: 36, borderRadius: 999, border: "1.5px solid #4a5263", background: "#141824", color: "#f5f7fa", fontSize: 16, cursor: "pointer" }}>✕</button>
               </div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6, padding: "5px 8px", borderRadius: 8, background: "rgba(255,255,255,0.05)", fontSize: 11, fontWeight: 800 }}><span>↕ RAISE CONTROLS <span data-testid="raise-readout" style={{ color: "#ffd23f" }}>{raiseMm.toFixed(1)} mm</span></span><button style={{ ...small, minHeight: 26, fontSize: 10 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset</button></div>
 
-              </div>
-              <div style={raisePeek ? { ...sec, display: "none" } : sec}>RAISE CONTROLS</div>
-              <div style={{ ...row, flexDirection: "column", alignItems: "stretch", gap: 6 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 800 }}><span>Lift the control panel</span><span data-testid="raise-readout" style={{ color: "#ffd23f" }}>{raiseMm.toFixed(1)} mm</span></div>
-                <input data-testid="raise-slider" aria-label="Raise controls" type="range" min={0} max={18} step={0.5} value={raiseMm} onPointerDown={peekStart} onPointerUp={peekEnd} onPointerCancel={peekEnd} onChange={(e: { target: { value: string } }): void => changeRaise(Number(e.target.value))} style={{ width: "100%", height: 30, accentColor: "#3ee07a", touchAction: "pan-x" }} />
-                {raisePeek ? null : (<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: "#8d93a3" }}><span>0-18 mm, saved on this phone. Or slide the right screen edge.</span><button style={{ ...small, minHeight: 30 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset</button></div>)}
-              </div>
-              <div style={{ display: raisePeek ? "none" : undefined }}>
 
               <div style={sec}>{DEV ? "QUICK TEST · JUMP TO LEVEL" : "LEVEL SELECT · UNLOCKED LEVELS"}</div>
               <div style={{ display: "flex", gap: 6 }}>
@@ -1688,6 +1793,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 <button data-testid="settings-done" onClick={closeSettings} style={{ ...noSelect, flex: 1, minHeight: 46, borderRadius: 12, border: changed ? "2px solid #f5f7fa" : "none", background: changed ? "transparent" : "#f5f7fa", color: changed ? "#f5f7fa" : "#111418", fontFamily: theme.font.family, fontWeight: 900, fontSize: 14, letterSpacing: "0.04em", cursor: "pointer" }}>{inRun ? "RESUME" : "DONE"}</button>
               </div>
               </div>
+              </div>
             </div>
           </div>
         );
@@ -1745,6 +1851,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           clear={phase === "clear"} place="Paris" followHandle={follow?.handle} onPlayAgain={() => { advance(); blurActive(); }} onScoreboard={() => blurActive()} onExtraLife={phase === "over" && !extraUsedRef.current ? continueRun : undefined} pinnedPostUrl={follow?.pinnedPostUrl} bragRank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} font={theme.font.family} />
       )}
       {sponsorOn && <SponsorCard seconds={5} onDone={() => { sponsorOnRef.current = false; setSponsorOn(false); advance(); blurActive(); }} />}
+      {flashHint && (true) && (
+        <>
+          <style>{FLASH_CSS}</style>
+          <div data-testid={"flash-" + flashHint.id} onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.stopPropagation(); dismissFlash(); }} style={flashHint.spot === "settings" ? { ...flashStyle(flashHint.spot, flashTop), zIndex: 90 } : flashStyle(flashHint.spot, flashTop)}>{flashHint.text}</div>
+        </>
+      )}
       <LegalFooter />
     </div>
   );
