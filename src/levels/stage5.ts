@@ -2,7 +2,7 @@ import type { StageConfig } from "../game/types";
 
 /** Level 5. Speed 9 cruise and 20% brake are already baked into baseSpeed / minSpeed. */
 export const stage5: StageConfig = {
-    id: 5, name: "CHAOS STREET", era: "DUSK FINALE", teaser: "LEVEL 6+ COMING SOON",
+    id: 5, name: "CHAOS STREET", era: "DUSK FINALE", teaser: "NEXT: LEVEL 6 PARIS!",
     lots: ["blue", "yellow", "orange", "haunted", "blue", "orange", "haunted", "yellow", "blue", "haunted", "orange", "yellow"],
     firstLot: 160, startNumber: 221, baseSpeed: 55.8, minSpeed: 44.6, maxSpeed: 99.0, startPapers: 10, lives: 3,
     dogLots: [], dogSpeed: 88, dogAggro: 165, mowerSpeed: 25, mowerLots: [],

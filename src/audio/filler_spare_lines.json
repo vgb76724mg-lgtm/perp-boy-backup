@@ -1,0 +1,6 @@
+{
+  "_about": "HOOK for spare character voice lines that have no sprite to fire from (e.g. Prichard Brandston's 'Kneel'On', once recorded). Empty = nothing plays. See TUNING.md, 'Spare voice lines in the filler layer'. Each entry: { ch, clip, levels:[1..10] } where clip is the line's index in that world's voice file list and ch is a character the voice director knows. Spare lines go through the voice queue and play in full.",
+  "lines": [],
+  "minGapS": 25,
+  "chancePerCheck": 0.25
+}

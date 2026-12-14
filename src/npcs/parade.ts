@@ -16,7 +16,6 @@ const CLOWNS: Record<number, HzSpawn[]> = {
   ],
   5: [
     { kind: "clown", x: 16, y: 390 },
-    { kind: "clown", x: 16, y: 740 },
     { kind: "clown", x: 16, y: 1230 },
     { kind: "clown", x: 16, y: 2340 },
   ],
@@ -37,7 +36,7 @@ const DRUMS: Record<number, HzSpawn[]> = {
   ],
 };
 
-const STREET_COUNTS = [2, 4, 6, 8, 11];
+const STREET_COUNTS = [2, 4, 6, 6, 8]; // L4 8->6, L5 11->8 (Gavin 12:07 AM: thin by a few)
 
 /** Lawn flagpoles, mirrored from the level layout so a bin never sits on a pole. */
 const FLAGS: Record<number, number[]> = {

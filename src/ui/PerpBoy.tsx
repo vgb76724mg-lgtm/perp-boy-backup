@@ -6,8 +6,18 @@ import { shareTweetUrl, followShareTweetUrl } from "../share";
 import { loadStats, recordFinish, recordPlay } from "../stats";
 import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
+import { markerOverlayOn, startMarkerLoop } from "../triggers/markers";
+import { drawMarkerOverlay } from "../triggers/overlay";
+import { proj as markerProj } from "../game/engine";
+import { AHEAD as MARKER_AHEAD } from "../game/types";
+import { VoiceDirector } from "../audio/director";
+import { voiceGainMul, musicDuckGain, sfxDipGain } from "../audio/voiceTune";
+import VoiceChatterSetting from "../audio/VoiceChatterSetting";
+import OwnerVoiceTuning from "../audio/OwnerVoiceTuning";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX } from "../audio/catalog";
 import LegalFooter from "./LegalFooter";
+import { SponsorCard } from "../traffic/Doors";
+import DailyPerpEnd from "../shareC/DailyPerpEnd";
 import {
   BGM_FULL_LEVEL,
   BGM_GAIN,
@@ -33,6 +43,9 @@ import {
   MIX_MUSIC,
   MIX_SFX_DIP,
   MIX_VOICE,
+  MIX_OUT_TRIM,
+  STINGER_GAIN,
+  SYNTH_FADER,
   MUSIC_STEP,
   Phase,
   Prefs,
@@ -82,6 +95,9 @@ import {
   updateFx,
   upsertScore,
 } from "../game/engine";
+import LikePostEnd from "../LikePostEnd";
+import BragOnX, { myBoardRank, mySavedBoard } from "../BragOnX";
+import { FillerLayer } from "../audio/filler";
 
 function BmxBars(props: { tilt: number; px: number }) {
   const deg = props.tilt * 16;
@@ -168,7 +184,10 @@ function RolledPaper(props: { px: number }) {
 }
 
 /* ================= Component ================= */
-export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop, freeTime, onActiveTick }: { freeTime?: { used: number; total: number }; onActiveTick?: (seconds: number) => Promise<void>; publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
+// PREVIEW ONLY: ?layout=A|B|C picks a screen-layout option; default (no param) = current live layout.
+const LAYOUT: "cur" | "A" | "B" | "C" | "D" = (() => { try { const v = new URLSearchParams(window.location.search).get("layout"); return v === "A" || v === "B" || v === "C" || v === "cur" ? v : "D"; } catch { return "D"; } })();
+const LAYOUT_GAP: number = LAYOUT === "A" ? 40 : 60;
+export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop, freeTime, onActiveTick, onWorldComplete, startSel }: { onWorldComplete?: () => void; startSel?: number; freeTime?: { used: number; total: number }; onActiveTick?: (seconds: number) => Promise<void>; publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
   const onPlayStartRef = useRef(onPlayStart);
   onPlayStartRef.current = onPlayStart;
   // 15-minute free-play meter: counts only seconds where a run is actually playing (not paused, not on menus, tab visible).
@@ -182,9 +201,13 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const playPendingRef = useRef(false);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onLevelClearRef = useRef(onLevelClear);
+  const onWorldCompleteRef = useRef(onWorldComplete);
+  onWorldCompleteRef.current = onWorldComplete;
   onLevelClearRef.current = onLevelClear;
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<Game>(newGame(STAGES[0]));
+  const fillerRef = useRef<FillerLayer | null>(null); // third sound layer (own lane)
+  useEffect(() => { (window as unknown as { __pbGame?: () => Game }).__pbGame = () => gameRef.current; }, []);
   const inputRef = useRef<Input>({ left: false, right: false, up: false, down: false, throwReq: false, axis: 0, steerMul: CTRL_SPEED });
   const phaseRef = useRef<Phase>("start");
   const soundRef = useRef<boolean>(true);
@@ -202,6 +225,10 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const noirElRef = useRef<HTMLAudioElement | null>(null); // Dark Noir Bell: title / stage clear / game over / Top 5
   const noirGainRef = useRef<GainNode | null>(null);   // Dark Noir track fader
   const noirOkRef = useRef<boolean>(false);
+  const introRootRef = useRef<HTMLDivElement | null>(null);
+  const introElRef = useRef<HTMLAudioElement | null>(null);   // PREVIEW layout D: Red Right Hand Pro V2 (loop-smoothed) on the title / start screen
+  const introGainRef = useRef<GainNode | null>(null);
+  const introOkRef = useRef<boolean>(false);
   const bgmRunRef = useRef<boolean>(false);   // the scheduler has started the music (so the iOS unlock touch must not pause it)
   const duckRef = useRef<GainNode | null>(null);
   const voiceRootRef = useRef<HTMLDivElement | null>(null);
@@ -220,12 +247,22 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const voiceLastHairyRef = useRef<number>(0);
   const voicePlanVolRef = useRef<number[]>([]);
   const voiceGainRef = useRef<GainNode | null>(null);
+  const stingerGainRef = useRef<GainNode | null>(null);
   const voiceSrcRef = useRef<Map<HTMLAudioElement, MediaElementAudioSourceNode>>(new Map());
   const voicePendingRef = useRef<{ idx: number; t: number; vol: number }[]>([]);
+  const directorRef = useRef<VoiceDirector>(null as unknown as VoiceDirector);
+  if (!directorRef.current) directorRef.current = new VoiceDirector("mk1", VOICE_CLIPS.map((c) => c.src.split("/").pop() || ""));
+  const dirGameRef = useRef<unknown>(null);
   const voiceHpRef = useRef<BiquadFilterNode | null>(null);
   const sfxDipRef = useRef<GainNode | null>(null);
   const voiceLastClipRef = useRef<number>(-1);
   const voiceActiveRef = useRef<boolean>(false);
+  // LANE 2 = the second voice output, reserved for the rare comic overlap (see OVERLAP in audio/director.ts). Same rules: plays to its natural end, never cut.
+  const voice2ActiveRef = useRef<boolean>(false);
+  const voice2CurRef = useRef<HTMLAudioElement | null>(null);
+  const voice2TokenRef = useRef<number>(0);
+  const voice2GainRef = useRef<GainNode | null>(null);
+  const voice2HpRef = useRef<BiquadFilterNode | null>(null);
   const voiceEndRef = useRef<number>(0);
   const highRef = useRef<number>(0);
   const [phase, setPhaseState] = useState<Phase>("start");
@@ -237,6 +274,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const [showBoard, setShowBoard] = useState<boolean>(false);
   const [restartArmed, setRestartArmed] = useState<boolean>(false);
   const [stageIdx, setStageIdx] = useState<number>(0);
+  // 10-LEVEL MERGE: dev level jump / returning from Paris lands on a chosen Mk 1 level; audio is released when the world switches
+  useEffect(() => { if (typeof startSel === "number" && startSel > 0 && startSel < STAGES.length) { setSel(startSel); stageIdxRef.current = startSel; gameRef.current = newGame(STAGES[startSel]); setStageIdx(startSel); } }, []);
+  useEffect(() => () => { try { void audioRef.current?.close(); } catch { /* ignore */ } }, []);
   const titleUiRef = useRef<TitleUi>({ sel: 0, board: false });
   const [scoreEntries, setScoreEntries] = useState<ScoreEntry[]>([]);
   const [savedRun, setSavedRun] = useState<number>(-1);
@@ -244,6 +284,58 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   useEffect(() => { titleUiRef.current = { sel, board: showBoard }; if (phaseRef.current === "start") { stageIdxRef.current = sel; gameRef.current = newGame(STAGES[sel]); setStageIdx(sel); } }, [sel, showBoard]);
   const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
   const [tilt, setTilt] = useState<number>(0);
+  // PREVIEW (layout D): "Raise controls" 0-10 mm (about 3.78 CSS px per mm), saved per device in localStorage
+  const [raiseMm, setRaiseMm] = useState<number>(0);
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+  useEffect(() => { try { const v = Number(window.localStorage.getItem("pb_raise_mm_v1")); if (Number.isFinite(v)) setRaiseMm(Math.max(0, Math.min(10, v))); } catch { /* storage unavailable */ } }, []);
+  const changeRaise = useCallback((v: number): void => { const c = Math.max(0, Math.min(10, v)); setRaiseMm(c); try { window.localStorage.setItem("pb_raise_mm_v1", String(c)); } catch { /* storage unavailable */ } }, []);
+  const raisePx = LAYOUT === "D" ? Math.round(raiseMm * 3.78) : 0;
+  // PREVIEW layout D: "COMING SOON: PERP BOY - PARIS PANIC" house-ad card, shown once per visit in the between-level slot after Level 2
+  const [promoOn, setPromoOn] = useState<boolean>(false);
+  const promoShownRef = useRef<boolean>(false);
+  const promoOnRef = useRef<boolean>(false);
+  const promoFromClearRef = useRef<boolean>(false);
+  promoOnRef.current = promoOn;
+  useEffect(() => {
+    if (LAYOUT !== "D") return;
+    try { if (new URLSearchParams(window.location.search).get("promo") === "1") { promoShownRef.current = true; setPromoOn(true); } } catch { /* ignore */ }
+  }, []);
+  // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-10 mm; drag up = raise more.
+  const dockRowRef = useRef<HTMLDivElement | null>(null);
+  const [stripH, setStripH] = useState<number>(200);
+  const [plumbOn, setPlumbOn] = useState<boolean>(false);
+  const plumbRef = useRef<{ id: number; y0: number; x0: number; mm0: number; engaged: boolean } | null>(null);
+  // Discovery hint: on the start screen of the first 2 sessions (page loads, counted in localStorage) pulse the strip + label for ~4s
+  const [hintOn, setHintOn] = useState<boolean>(false);
+  const [tipsOn, setTipsOn] = useState<boolean>(false);
+  const hintTimer = useRef<number>(0);
+  const startHint = useCallback((): void => {
+    try {
+      const n = Number(window.localStorage.getItem("pb_plumb_hint_v1") ?? "0") || 0;
+      if (n < 2) { window.localStorage.setItem("pb_plumb_hint_v1", String(n + 1)); setHintOn(true); window.clearTimeout(hintTimer.current); hintTimer.current = window.setTimeout(() => setHintOn(false), 4200); }
+    } catch { /* storage unavailable */ }
+  }, []);
+  useEffect(() => {
+    if (LAYOUT !== "D") return;
+    try {
+      if (window.localStorage.getItem("pb_tips_seen_v1") === "1") startHint(); else setTipsOn(true);
+    } catch { /* storage unavailable */ }
+    return () => window.clearTimeout(hintTimer.current);
+  }, [startHint]);
+  const closeTips = useCallback((): void => {
+    setTipsOn(false);
+    let first = false;
+    try { first = window.localStorage.getItem("pb_tips_seen_v1") !== "1"; window.localStorage.setItem("pb_tips_seen_v1", "1"); } catch { /* storage unavailable */ }
+    if (first) startHint();
+  }, [startHint]);
+  const hintShow = hintOn && phase === "start" && !plumbOn;
+  useEffect(() => {
+    if (LAYOUT !== "D") return;
+    const m = (): void => { const el = dockRowRef.current; if (el) setStripH(Math.max(60, Math.round(el.getBoundingClientRect().top - 4 - 72))); };
+    m(); const t = window.setTimeout(m, 300);
+    window.addEventListener("resize", m);
+    return () => { window.clearTimeout(t); window.removeEventListener("resize", m); };
+  }, [raisePx]);
   const [fit, setFit] = useState<{ w: number; h: number }>({ w: W, h: H });
 
   const setPhase = useCallback((p: Phase): void => { phaseRef.current = p; setPhaseState(p); }, []);
@@ -324,7 +416,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           lim.ratio.setValueAtTime(12, ac.currentTime);
           lim.attack.setValueAtTime(0.003, ac.currentTime);
           lim.release.setValueAtTime(0.12, ac.currentTime);
-          lim.connect(ac.destination);
+          const outTrim = ac.createGain(); outTrim.gain.setValueAtTime(MIX_OUT_TRIM, ac.currentTime); lim.connect(outTrim); outTrim.connect(ac.destination);
+          // third sound layer: own lane into the same limiter; reads state only, never touches voices / stinger / SFX
+          try { fillerRef.current = new FillerLayer(ac, lim, { level: () => stageIdxRef.current + 1, playing: () => phaseRef.current === "playing", soundOn: () => soundRef.current, voiceOn: () => voiceActiveRef.current || voice2ActiveRef.current, stingerOn: () => stingerActiveRef.current, requestSpare: (ch: string, clip: number) => { directorRef.current.request({ ch, clip, trig: "filler", now: performance.now() }); } }); } catch { /* filler unavailable */ }
           const duck = ac.createGain();
           duck.gain.setValueAtTime(1, ac.currentTime);
           duck.connect(lim);
@@ -339,11 +433,26 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           vg.gain.setValueAtTime(MIX_VOICE, ac.currentTime);
           vg.connect(lim);
           voiceGainRef.current = vg;
+          // 12/21 stinger deck (its own "turntable"): separate gain so a voice can duck the stinger without touching the voices
+          const stingerDeck = ac.createGain();
+          stingerDeck.gain.setValueAtTime(STINGER_GAIN, ac.currentTime);
+          stingerDeck.connect(lim);
+          stingerGainRef.current = stingerDeck;
           const hp = ac.createBiquadFilter();
           hp.type = "highpass";
           hp.frequency.setValueAtTime(VOICE_HP_HZ, ac.currentTime);
           hp.connect(vg);
           voiceHpRef.current = hp;
+          // second voice output (comic overlaps only): own high-pass + gain into the same limiter, identical mix values
+          const vg2 = ac.createGain();
+          vg2.gain.setValueAtTime(MIX_VOICE, ac.currentTime);
+          vg2.connect(lim);
+          voice2GainRef.current = vg2;
+          const hp2 = ac.createBiquadFilter();
+          hp2.type = "highpass";
+          hp2.frequency.setValueAtTime(VOICE_HP_HZ, ac.currentTime);
+          hp2.connect(vg2);
+          voice2HpRef.current = hp2;
           audioRef.current = ac;
           musicBusRef.current = bus;
           // Level 1 synth groove fader (built-in Web Audio, 100% ours)
@@ -389,6 +498,23 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               if (np && typeof np.then === "function") np.then(ndone, ndone); else ndone();
             }
           } catch { noirOkRef.current = false; }
+          if (LAYOUT === "D") {
+            try {
+              const iroot = introRootRef.current;
+              const iel = iroot ? (iroot.querySelector("audio") as HTMLAudioElement | null) : null;
+              if (iel) {
+                const isrc = ac.createMediaElementSource(iel);
+                const ig = ac.createGain(); ig.gain.setValueAtTime(0, ac.currentTime); ig.connect(bus);
+                isrc.connect(ig);
+                iel.loop = true; iel.preload = "auto";
+                introElRef.current = iel; introGainRef.current = ig; introOkRef.current = true;
+                iel.muted = true;
+                const ip = iel.play();
+                const idone = (): void => { if (!bgmRunRef.current) { try { iel.pause(); iel.currentTime = 0; } catch { /* element gone */ } } iel.muted = false; };
+                if (ip && typeof ip.then === "function") ip.then(idone, idone); else idone();
+              }
+            } catch { introOkRef.current = false; }
+          }
         }
       }
       const ac = audioRef.current;
@@ -403,11 +529,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         const els = Array.from(root.querySelectorAll("audio")) as HTMLAudioElement[];
         for (const el of els) {
           if (voiceUnlockedRef.current.indexOf(el) >= 0) continue;
+          if (el === voiceCurRef.current || el === voice2CurRef.current || !el.paused) { voiceUnlockedRef.current.push(el); continue; } // never prime (mute + pause) an element that is playing a line
           voiceUnlockedRef.current.push(el);
           el.preload = "auto";
           el.muted = true;
           const pr = el.play();
-          const done = (): void => { try { el.pause(); el.currentTime = 0; } catch { /* element gone */ } el.muted = false; };
+          const done = (): void => { if (el === voiceCurRef.current || el === voice2CurRef.current) { el.muted = false; return; } try { el.pause(); el.currentTime = 0; } catch { /* element gone */ } el.muted = false; };
           if (pr && typeof pr.then === "function") pr.then(done, done); else done();
         }
       }
@@ -432,7 +559,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     try {
       const now = ac.currentTime;
       // music ducks to v; arcade SFX dip to MIX_SFX_DIP whenever the music is ducked, and recover together
-      const targets: { n: GainNode | null; v: number }[] = [{ n: duckRef.current, v }, { n: sfxDipRef.current, v: v < 1 ? MIX_SFX_DIP : 1 }];
+      const targets: { n: GainNode | null; v: number }[] = [{ n: duckRef.current, v }, { n: sfxDipRef.current, v: v < 1 ? sfxDipGain() : 1 }];
       for (const x of targets) {
         if (!x.n) continue;
         x.n.gain.cancelScheduledValues(now);
@@ -441,8 +568,35 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       }
     } catch { /* audio unavailable */ }
   }, []);
-  const stopVoice = useCallback((): void => {
+  // hard = true: the player left the screen / muted (the only times a line may be silenced). hard = false (level end, restart, next level): the queue is cleared,
+  // the 12/21 stinger stops, but a line that is already playing is NEVER cut: it plays to its natural end.
+  // stinger deck follows the voices: ducked ~-9 dB (musicDuckDb) while any voice plays, back to full when the voices end. Never paused or cut by a voice.
+  // the stinger eases under a voice / back up (0.22 s in, 0.45 s out) so its spoken tail never sounds chopped; it is only ever ducked, never paused or cut
+  const STINGER_DUCK_IN_S = 0.22, STINGER_DUCK_OUT_S = 0.45;
+  const duckStinger = useCallback((under: boolean): void => {
+    const ac = audioRef.current; const stingerDeck = stingerGainRef.current;
+    if (!ac || !stingerDeck || !stingerActiveRef.current) return;
+    try { const now = ac.currentTime; stingerDeck.gain.cancelScheduledValues(now); stingerDeck.gain.setValueAtTime(stingerDeck.gain.value, now); stingerDeck.gain.linearRampToValueAtTime(STINGER_GAIN * (under ? musicDuckGain() : 1), now + (under ? STINGER_DUCK_IN_S : STINGER_DUCK_OUT_S)); } catch { /* audio unavailable */ }
+  }, []);
+  const stopVoice = useCallback((hard: boolean = true): void => {
+    if (!hard) {
+      voicePendingRef.current = [];
+      directorRef.current.clear();
+      // (Mk 1 has no smell-fish gag)
+      if (stingerActiveRef.current || stingerElRef.current) {
+        stingerActiveRef.current = false;
+        const se0 = stingerElRef.current;
+        if (se0) { try { se0.pause(); se0.currentTime = 0; } catch { /* element gone */ } }
+        if (!voiceCurRef.current) voiceActiveRef.current = false;
+      }
+      return;
+    }
     voiceTokenRef.current += 1;
+    voice2TokenRef.current += 1;
+    voice2ActiveRef.current = false;
+    directorRef.current.overlapEnded(performance.now());
+    const el2 = voice2CurRef.current; voice2CurRef.current = null;
+    if (el2) { try { el2.pause(); el2.currentTime = 0; } catch { /* element gone */ } }
     voicePendingRef.current = [];
     voiceActiveRef.current = false;
     const el = voiceCurRef.current;
@@ -456,37 +610,40 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     }
     duckTo(1, 0.25);
   }, [duckTo]);
-  const playVoice = useCallback((idx: number, rate: number = 1, vol: number = 1): boolean => {
+  const playVoice = useCallback((idx: number, rate: number = 1, vol: number = 1, lane2: boolean = false): boolean => {
+    const A = lane2 ? voice2ActiveRef : voiceActiveRef, C = lane2 ? voice2CurRef : voiceCurRef, T = lane2 ? voice2TokenRef : voiceTokenRef;
     const root = voiceRootRef.current;
-    if (!root || !soundRef.current || voiceActiveRef.current) return false;
+    if (!root || !soundRef.current || (lane2 ? (voice2ActiveRef.current || !voiceActiveRef.current) : (voiceActiveRef.current || voice2ActiveRef.current))) return false;
     const els = root.querySelectorAll("audio");
     const el = els.length > idx ? (els[idx] as HTMLAudioElement) : null;
     if (!el) return false;
-    const token = voiceTokenRef.current + 1;
-    voiceTokenRef.current = token;
+    const token = T.current + 1;
+    T.current = token;
     const finish = (): void => {
-      if (voiceTokenRef.current !== token || !voiceActiveRef.current) return;
-      voiceCurRef.current = null;
-      voiceActiveRef.current = false;
+      if (T.current !== token || !A.current) return;
+      C.current = null;
+      A.current = false;
       voiceEndRef.current = performance.now();
-      duckTo(1, DUCK_OUT_S);
+      if (lane2) directorRef.current.overlapEnded(performance.now()); else directorRef.current.ended(performance.now());
+      if (!voiceActiveRef.current && !voice2ActiveRef.current) { duckTo(1, DUCK_OUT_S); duckStinger(false); }
     };
     try {
-      voiceCurRef.current = el;
-      voiceActiveRef.current = true;
+      C.current = el;
+      A.current = true;
       el.muted = false;
       el.volume = 1;
       // voice level through Web Audio (MIX_VOICE), just below the arcade SFX (HTMLMediaElement.volume caps at 1.0); works on iOS once the context is unlocked
       const ac = audioRef.current;
-      const vg = voiceGainRef.current;
+      const vg = lane2 ? voice2GainRef.current : voiceGainRef.current;
       if (ac && vg && !voiceSrcRef.current.has(el)) {
         try { voiceSrcRef.current.set(el, ac.createMediaElementSource(el)); } catch { /* already routed or unsupported */ }
       }
       const srcNode = voiceSrcRef.current.get(el);
-      const hp = voiceHpRef.current;
+      const hp = lane2 ? voice2HpRef.current : voiceHpRef.current;
       if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* keep default output */ } }
-      if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * (VOICE_TRIM[idx] || 1) * vol, ac.currentTime);
+      if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * voiceGainMul() * (VOICE_TRIM[idx] || 1) * vol, ac.currentTime);
       voiceLastClipRef.current = idx;
+      if (!voiceUnlockedRef.current.includes(el)) voiceUnlockedRef.current.push(el);
       el.currentTime = 0;
       // character voice speed: slower playback also drops the pitch (older / croakier)
       const pe = el as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
@@ -494,10 +651,18 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       el.playbackRate = rate;
       el.onended = finish;
       noteVoicePlayed(idx, vol);
-      duckTo(MIX_DUCK, DUCK_IN_S);
+      duckTo(musicDuckGain(), DUCK_IN_S);
+      duckStinger(true); // a voice starting while the 12/21 stinger plays ducks the stinger under it
       const pr = el.play();
       if (pr && typeof pr.catch === "function") pr.catch(finish);
-      window.setTimeout(finish, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500);
+      // watchdog: only ever frees the lane of a clip that has STALLED (not advancing); a clip that is playing is never paused or cut
+      let lastT = -1;
+      const watch = (): void => {
+        if (T.current !== token || !A.current) return;
+        if (!el.paused && !el.ended && el.currentTime > lastT + 0.01) { lastT = el.currentTime; window.setTimeout(watch, 1500); return; }
+        finish();
+      };
+      window.setTimeout(watch, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500);
       return true;
     } catch {
       finish();
@@ -538,6 +703,14 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     if (!soundRef.current || !ac) return;
     try { playSound(ac, n); } catch { /* audio unavailable */ }
   }, []);
+  // hidden trigger markers: sfx / loop hooks (voice markers go through the director queue)
+  useEffect(() => {
+    directorRef.current.fx = (m) => {
+      if (m.kind === "sfx" && m.sfx) sfx(m.sfx as SoundName);
+      else if (m.kind === "loop") startMarkerLoop(m, () => voiceActiveRef.current || voice2ActiveRef.current, () => musicDuckGain(), () => soundRef.current);
+    };
+    return () => { directorRef.current.fx = null; };
+  }, [sfx]);
   const resetInput = useCallback((): void => {
     const i = inputRef.current;
     i.left = false; i.right = false; i.up = false; i.down = false; i.throwReq = false; i.axis = 0;
@@ -548,12 +721,13 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     if (el && typeof el.blur === "function") el.blur();
   };
   const startGameNow = useCallback((idx?: number, continued?: boolean): void => {
+    if (!continued) extraUsedRef.current = false; // TRAFFIC: one "share for an extra life" per game
     const li = clamp(Math.floor(typeof idx === "number" ? idx : stageIdxRef.current), 0, STAGES.length - 1);
     stageIdxRef.current = li; setStageIdx(li); setSel(li);
     restartArmRef.current = 0; setRestartArmed(false); setShowBoard(false);
     unlock();
     resetInput();
-    stopVoice();
+    stopVoice(false);
     voiceCycleRef.current = 0;
     voicePendingRef.current = [];
     voiceEndRef.current = 0;
@@ -592,13 +766,36 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     startGame(ph === "start" ? titleUiRef.current.sel : stageIdxRef.current);
   }, [startGame]);
   // end screens: Level Clear -> next level (Level 5 -> title), Game Over -> same level again (700 ms debounce so the scoreboard is never skipped)
+  // TRAFFIC TOOLBOX: "share for an extra life" (once per game) + sponsor card between levels (L3 onward only)
+  const extraUsedRef = useRef<boolean>(false);
+  const sponsorSeenRef = useRef<Set<number>>(new Set());
+  const sponsorOnRef = useRef<boolean>(false);
+  const [sponsorOn, setSponsorOn] = useState<boolean>(false);
+  const continueRun = useCallback((): void => {
+    if (phaseRef.current !== "over" || extraUsedRef.current) return;
+    extraUsedRef.current = true;
+    const g = gameRef.current;
+    g.lives = 1; g.crashT = 0; g.invuln = 2.6; g.speed = 0;
+    resetInput(); setSavedRun(-1); setPhase("playing");
+  }, [resetInput, setPhase]);
   const advance = useCallback((): void => {
     const ph = phaseRef.current;
+    if (sponsorOnRef.current) return;
+    if (ph === "clear" && stageIdxRef.current >= 2 && stageIdxRef.current < STAGES.length - 1 && !sponsorSeenRef.current.has(stageIdxRef.current)) {
+      if (performance.now() - endAtRef.current < 700) return;
+      sponsorSeenRef.current.add(stageIdxRef.current); sponsorOnRef.current = true; setSponsorOn(true); return;
+    }
+    if (promoOnRef.current) return; // house-ad card is showing: ignore NEXT / key advances until it is dismissed
+    if (LAYOUT === "D" && ph === "clear" && stageIdxRef.current === 1 && !promoShownRef.current) {
+      if (performance.now() - endAtRef.current < 700) return;
+      promoShownRef.current = true; promoFromClearRef.current = true; setPromoOn(true); return;
+    }
     if (ph === "clear" || ph === "over") {
       if (performance.now() - endAtRef.current < 700) return;
       if (ph === "clear") {
         if (stageIdxRef.current < STAGES.length - 1) startGame(stageIdxRef.current + 1, true);
-        else { stopVoice(); setSel(0); stageIdxRef.current = 0; gameRef.current = newGame(STAGES[0]); setStageIdx(0); setPhase("start"); }
+        else if (onWorldCompleteRef.current) { stopVoice(false); onWorldCompleteRef.current(); }
+        else { stopVoice(false); setSel(0); stageIdxRef.current = 0; gameRef.current = newGame(STAGES[0]); setStageIdx(0); setPhase("start"); }
       } else startGame(stageIdxRef.current);
       return;
     }
@@ -606,7 +803,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   }, [startGame, stopVoice, setPhase]);
   const goMenu = useCallback((): void => {
     if (phaseRef.current !== "clear" && phaseRef.current !== "over") return;
-    stopVoice(); resetInput();
+    stopVoice(false); resetInput();
     gameRef.current = newGame(STAGES[stageIdxRef.current]); setSel(stageIdxRef.current); setPhase("start");
   }, [stopVoice, resetInput, setPhase]);
   const togglePause = useCallback((): void => {
@@ -673,9 +870,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (!el) return;
       try { el.loop = true; const pr = el.play(); if (pr && typeof pr.catch === "function") pr.catch(() => { /* retried next tick */ }); } catch { /* retried next tick */ }
     };
-    const MODES: string[] = ["menu", "synth", "musketeer", "bluegrass", "pogues"];
-    const gainOf = (m: string): GainNode | null => m === "menu" ? (noirOkRef.current ? noirGainRef.current : null) : m === "synth" ? synthGainRef.current : (rideRef.current[m] ? rideRef.current[m].g : null);
-    const elOf = (m: string): HTMLAudioElement | null => m === "menu" ? (noirOkRef.current ? noirElRef.current : null) : m === "synth" ? null : (rideRef.current[m] ? rideRef.current[m].el : null);
+    const MODES: string[] = ["menu", "intro", "synth", "musketeer", "bluegrass", "pogues"];
+    const gainOf = (m: string): GainNode | null => m === "menu" ? (noirOkRef.current ? noirGainRef.current : null) : m === "intro" ? (introOkRef.current ? introGainRef.current : null) : m === "synth" ? synthGainRef.current : (rideRef.current[m] ? rideRef.current[m].g : null);
+    const elOf = (m: string): HTMLAudioElement | null => m === "menu" ? (noirOkRef.current ? noirElRef.current : null) : m === "intro" ? (introOkRef.current ? introElRef.current : null) : m === "synth" ? null : (rideRef.current[m] ? rideRef.current[m].el : null);
     const id = window.setInterval(() => {
       const ac = audioRef.current;
       const bus = musicBusRef.current;
@@ -709,6 +906,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         else { bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now); bus.gain.linearRampToValueAtTime(0.16 * MIX_MUSIC * MIX_MASTER * level, now + BGM_LEVEL_RAMP_S); }
       }
       let wantMode = "menu";
+      if (!isRide && LAYOUT === "D" && ph === "start" && introOkRef.current) wantMode = "intro";
       if (isRide) {
         const k = gameRef.current.stage.bgm;
         const tr = rideRef.current[k];
@@ -732,7 +930,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         if (mode !== "menu" && mode !== "synth" && inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } } // each run's level track starts from the top
         if (inEl && inEl.paused) ensurePlaying(inEl);
         if (mode === "synth") { synthOn = true; step = 0; next = ac.currentTime + 0.05; }
-        fadeTo(inG, mode === "synth" ? 1 : mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN, mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
+        fadeTo(inG, mode === "synth" ? SYNTH_FADER : mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN, mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
       }
       // Level 5 (Chaos Street) only: the 12/21 instrumental fader follows the ride progress (whisper -> agreed volume). Levels 1-4 never enter this branch.
       if (mode === "musketeer" && !pendingIn && isRide && inG && gameRef.current.stage.id === 5 && nowMs >= inAt + 300) {
@@ -812,21 +1010,28 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (ph === "playing") {
         const ev = update(g, inputRef.current, dt, sfx);
         if (g.voiceQ.length > 0) { const vq = g.voiceQ; g.voiceQ = []; for (const n of vq) onManEnter(n); }
-        takeShout(g, voiceActiveRef.current, soundRef.current, (clip, vol) => playVoice(clip, 1, vol));
-        if (g.shoutQ.length === 0 && g.foilQ.length > 0) {
-          if (!soundRef.current) g.foilQ.shift();
-          else if (!voiceActiveRef.current) {
-            const cue = g.foilQ[0];
-            const idx = cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX;
-            if (playVoice(idx, 1, 1.12)) g.foilQ.shift();
+        // VOICE DIRECTOR (shared with Paris): engine queues only REQUEST lines; the director decides who speaks
+        {
+          const D = directorRef.current; const tn = performance.now();
+          if (dirGameRef.current !== g) { dirGameRef.current = g; D.level(g.stage.id, g.length); }
+          for (const pv of voicePendingRef.current) D.request({ clip: pv.idx, vol: pv.vol, trig: "proximity", now: tn, forced: true });
+          voicePendingRef.current = [];
+          if (g.shoutQ.length > 0) takeShout(g, false, true, (clip: number, vol: number) => { D.request({ clip, vol, trig: "proximity", now: tn }); return true; }); // Karen take comes from the director bag (no repeats)
+          while (g.foilQ.length > 0) { const cue = g.foilQ.shift(); D.request({ clip: cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX, trig: "proximity", now: tn, forced: true }); }
+          if (g.fellaQ.length > 0) { const fq = g.fellaQ; g.fellaQ = []; for (const mi of fq) D.request({ clip: mi, trig: "story", now: tn }); }
+          D.scan(g as unknown as Parameters<typeof D.scan>[0], tn);
+          if (!soundRef.current) D.clear();
+          else {
+            // comic overlap (rare, armed per line): a heckler / boss barges in over the line that is playing, on the second voice output; both play to the end
+            if (voiceActiveRef.current && !voice2ActiveRef.current && !stingerActiveRef.current) {
+              const ov = D.pickOverlap(tn);
+              if (ov && playVoice(ov.clip, ov.ch === "oldbo" ? VOICE_RATE : 1, ov.vol, true)) D.overlapStarted(ov, tn);
+            }
+            const nx = D.next(tn, g.py, voiceActiveRef.current || voice2ActiveRef.current);
+            if (nx && playVoice(nx.clip, nx.ch === "oldbo" ? VOICE_RATE : 1, nx.vol)) { D.started_(nx, tn, g.py); const ce = voiceCurRef.current; D.planOverlap(nx, tn, ce && isFinite(ce.duration) && ce.duration > 0 ? ce.duration / (nx.ch === "oldbo" ? VOICE_RATE : 1) : 0); }
           }
         }
-        if (g.shoutQ.length === 0 && g.foilQ.length === 0 && g.fellaQ.length > 0 && !voiceActiveRef.current && performance.now() - voiceEndRef.current >= VOICE_GAP_MS) {
-          if (!soundRef.current) { g.fellaQ.shift(); voiceEndRef.current = performance.now(); }
-          else if (playVoice(g.fellaQ[0], 1, 1)) g.fellaQ.shift();
-        }
-        pumpVoice();
-        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length && !voiceActiveRef.current && voicePendingRef.current.length === 0 && g.foilQ.length === 0 && g.shoutQ.length === 0 && g.fellaQ.length === 0) {
+        if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length) { // own deck: fires on schedule even while a voice plays
           const sroot = stingerRootRef.current;
           const sel = sroot ? (sroot.querySelector("audio") as HTMLAudioElement | null) : null;
           if (sel && soundRef.current) {
@@ -834,25 +1039,22 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             stingerElRef.current = sel;
             try {
               const ac = audioRef.current;
-              const vg = voiceGainRef.current;
-              if (ac && vg && !voiceSrcRef.current.has(sel)) {
+              const stingerDeck = stingerGainRef.current;
+              if (ac && stingerDeck && !voiceSrcRef.current.has(sel)) {
                 try { voiceSrcRef.current.set(sel, ac.createMediaElementSource(sel)); } catch { /* already routed */ }
               }
               const srcNode = voiceSrcRef.current.get(sel);
-              const hp = voiceHpRef.current;
-              if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* default output */ } }
-              if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * 1.15, ac.currentTime);
+              if (srcNode && stingerDeck) { try { srcNode.disconnect(); srcNode.connect(stingerDeck); } catch { /* default output */ } }
+              const voiceNow = voiceActiveRef.current || voice2ActiveRef.current;
+              if (ac && stingerDeck) stingerDeck.gain.setValueAtTime(STINGER_GAIN * (voiceNow ? musicDuckGain() : 1), ac.currentTime);
               sel.muted = false;
               sel.currentTime = 0;
-              stingerActiveRef.current = true;
-              voiceActiveRef.current = true;
-              duckTo(MIX_DUCK, DUCK_IN_S);
+              stingerActiveRef.current = true; // own deck: the stinger is NOT a voice and never blocks one
+              duckTo(musicDuckGain(), DUCK_IN_S);
               const done = (): void => {
                 if (!stingerActiveRef.current) return;
                 stingerActiveRef.current = false;
-                voiceActiveRef.current = false;
-                voiceEndRef.current = performance.now();
-                duckTo(1, DUCK_OUT_S);
+                if (!voiceActiveRef.current && !voice2ActiveRef.current) duckTo(1, DUCK_OUT_S);
               };
               sel.onended = done;
               const pr = sel.play();
@@ -862,7 +1064,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           } // muted: the stinger is NOT consumed (it can still fire if sound comes back on before the finish)
         }
         if (ev) {
-          setStats(recordFinish(g.score, g.stage.id, ev === "clear" && g.stage.id === STAGES.length));
+          setStats(recordFinish(g.score, g.stage.id, ev === "clear" && g.stage.id === STAGES.length && !onWorldCompleteRef.current));
           if (ev === "clear" && onLevelClearRef.current) onLevelClearRef.current(g.stage.id);
           if (g.score > highRef.current) { highRef.current = g.score; g.newHigh = true; setHigh(g.score); saveBest(g.score); }
           resetInput();
@@ -870,7 +1072,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           restartArmRef.current = 0; setRestartArmed(false);
           setPhase(ev);
         }
-        if (ev) stopVoice();
+        if (ev) stopVoice(false);
       } else if (ph === "start") {
         attract(g, dt);
       } else if (ph !== "paused") {
@@ -878,6 +1080,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         updateFx(g, dt);
       }
       render(ctx, g, phaseRef.current, spr, highRef.current, now / 1000, boardViewRef.current, titleUiRef.current);
+      if (markerOverlayOn() && phaseRef.current !== "start") drawMarkerOverlay(ctx, g, directorRef.current, markerProj, MARKER_AHEAD, W, H); // owner-only marker view (Owner PIN or ?dev=1)
       const pph = phaseRef.current;
       if ((pph === "playing" || pph === "paused") && restartArmRef.current > 0 && now - restartArmRef.current < 2500) {
         ctx.fillStyle = "rgba(120,10,20,0.82)"; ctx.fillRect(0, 150, W, 40);
@@ -1038,7 +1241,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     cursor: "pointer",
     lineHeight: 1.25,
   });
-  const overlayLabel = phase === "start" ? (showBoard ? "" : "START LEVEL " + (sel + 1)) : phase === "paused" ? "RESUME" : phase === "over" ? "PLAY AGAIN" : phase === "clear" ? (stageIdx < STAGES.length - 1 ? "NEXT: LEVEL " + (stageIdx + 2) + " ▶" : "BACK TO TITLE") : "";
+  const overlayLabel = phase === "start" ? (showBoard ? "" : "START LEVEL " + (sel + 1)) : phase === "paused" ? "RESUME" : phase === "over" ? "PLAY AGAIN" : phase === "clear" ? (stageIdx < STAGES.length - 1 ? "NEXT: LEVEL " + (stageIdx + 2) + " ▶" : onWorldComplete ? "NEXT: LEVEL 6 PARIS ▶" : "BACK TO TITLE") : "";
   const onScoreboard = phase === "over" || phase === "clear" || (phase === "start" && showBoard);
   const clearedAll = phase === "clear" && stageIdx >= STAGES.length - 1 ? true : phase === "start" && stats.clearedAll;
   const shareScore = phase === "over" || phase === "clear" ? Math.floor(gameRef.current.score) : stats.lastScore;
@@ -1141,10 +1344,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   );
 
   return (
-    <div style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, height: "clamp(560px, 100dvh, 940px)", padding: "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 40px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
+    <div className={LAYOUT === "D" ? "pb-root-stable" : undefined} style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, height: LAYOUT === "cur" ? "clamp(560px, 100dvh, 940px)" : LAYOUT === "D" ? undefined : "clamp(560px, 100svh, 940px)", padding: LAYOUT === "C" ? "8px 2px 10px" : "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + " + (LAYOUT === "C" ? 22 : 40) + "px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
       <div style={{ width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div ref={rideRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{RIDE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} />)}</div>
         <div ref={noirRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={NOIR_CLIP.src} label={NOIR_CLIP.label} /></div>
+        {LAYOUT === "D" && <div ref={introRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src="/audio/music_rrh_intro_loop.mp3" label="Red Right Hand Pro V2 title loop" /></div>}
         <div ref={stingerRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={STINGER_CLIP.src} label={STINGER_CLIP.label} /></div>
         <div ref={voiceRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{VOICE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} />)}</div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 6, flex: "0 0 auto" }}>
@@ -1164,12 +1368,14 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           </div>
           <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
             {(phase === "clear" || phase === "over") && <button style={small} onClick={() => { goMenu(); blurActive(); }}>Menu</button>}
+            {LAYOUT === "D" && <button aria-label="Tips" data-testid="tips-btn" style={{ ...small, padding: "0 8px", minWidth: 36 }} onClick={() => { if (phaseRef.current === "playing") togglePause(); setTipsOn(true); blurActive(); }}>?</button>}
+            {LAYOUT === "D" && <button aria-label="Settings" data-testid="settings-btn" style={{ ...small, padding: "0 8px", minWidth: 40 }} onClick={() => { if (phaseRef.current === "playing") togglePause(); setShowSettings(true); blurActive(); }}>⚙</button>}
             <button style={small} onClick={() => { toggleSound(); blurActive(); }}>{soundOn ? "Sound" : "Muted"}</button>
             <button style={{ ...small, ...(restartArmed ? { background: "#7a0a14", color: "#ffffff", border: "1px solid #ff6b6b" } : {}) }} onClick={() => { requestRestart(); blurActive(); }}>{restartArmed ? "Tap again" : "Restart"}</button>
           </div>
         </div>
 
-        <div ref={stageBoxRef} style={{ flex: "1 1 auto", minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div ref={stageBoxRef} style={{ flex: "1 1 auto", minHeight: 0, ...(LAYOUT === "cur" || LAYOUT === "D" ? {} : { marginTop: "clamp(16px, calc((100svh - 600px) * 0.6), " + LAYOUT_GAP + "px)" }), display: "flex", alignItems: LAYOUT === "C" ? "flex-start" : "center", justifyContent: "center" }}>
           <div style={{ position: "relative", width: fit.w, height: fit.h, border: "1px solid " + theme.border.default, borderRadius: theme.radius.md, overflow: "hidden", lineHeight: 0 }}>
             <canvas
               ref={canvasRef}
@@ -1224,6 +1430,16 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 </button>
               </div>
             )}
+            {phase === "start" && showBoard && (
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: 8, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
+                <BragOnX rank={mySavedBoard(scoreEntries, initials).rank} score={mySavedBoard(scoreEntries, initials).score} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} compact />
+              </div>
+            )}
+            {phase === "clear" && !(stageIdx >= STAGES.length - 1 && !onWorldComplete) && (
+              <div style={{ position: "absolute", left: 0, right: 0, top: "calc(" + overlayTop + " + 58px)", display: "flex", justifyContent: "center", padding: "0 6px", boxSizing: "border-box", pointerEvents: "none" }}>
+                <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "center", maxWidth: "100%", pointerEvents: "none" }}><LikePostEnd key={phase} screen={phase === "clear" ? "clear" : "over"} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /><BragOnX rank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} score={Math.floor(gameRef.current.score)} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /></div>
+              </div>
+            )}
             {overlayLabel !== "" && (
               <div style={{ position: "absolute", left: 0, right: 0, top: overlayTop, display: "flex", justifyContent: "center", lineHeight: 1.2 }}>
                 <button
@@ -1248,12 +1464,90 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             {TIP_JAR_URL !== "" && <a href={TIP_JAR_URL} target="_blank" rel="noopener noreferrer" style={linkBtn}>BUY PERP BOY A PINT 🍺</a>}
           </div>
         )}
-        <div style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div ref={dockRowRef} style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, marginBottom: raisePx, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           {steeringDock}
           {midCol}
           {throwBtn}
         </div>
       </div>
+      {LAYOUT === "D" && (
+        <div
+          data-testid="plumb-strip"
+          onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } plumbRef.current = { id: e.pointerId, y0: e.clientY, x0: e.clientX, mm0: raiseMm, engaged: false }; }}
+          onPointerMove={(e: PointerEvent<HTMLDivElement>): void => {
+            const d = plumbRef.current; if (!d || d.id !== e.pointerId) return; e.preventDefault();
+            const dy = d.y0 - e.clientY; const dx = e.clientX - d.x0;
+            if (!d.engaged) { if (Math.abs(dy) < 8 || Math.abs(dy) < Math.abs(dx)) return; d.engaged = true; d.y0 = e.clientY; d.mm0 = raiseMm; setPlumbOn(true); return; }
+            changeRaise(Math.round((d.mm0 + (d.y0 - e.clientY) * 0.0625) * 2) / 2);
+          }}
+          onPointerUp={(e: PointerEvent<HTMLDivElement>): void => { e.preventDefault(); plumbRef.current = null; setPlumbOn(false); }}
+          onPointerCancel={(): void => { plumbRef.current = null; setPlumbOn(false); }}
+          style={{ position: "fixed", right: 0, top: 72, width: 14, height: stripH, zIndex: 40, touchAction: "none", userSelect: "none", WebkitUserSelect: "none", background: "transparent" }}
+        >
+          <div aria-hidden="true" data-testid="plumb-line" className={hintShow ? "pb-plumb-pulse" : undefined} style={{ position: "absolute", right: 6, top: 0, bottom: 0, width: 2, borderRadius: 1, background: hintShow ? "rgba(255,210,63,0.9)" : "rgba(255,255,255,0.45)", opacity: plumbOn ? 1 : 0, transition: plumbOn ? "opacity 0.1s" : "opacity 0.6s ease 0.5s", pointerEvents: "none" }} />
+          <div data-testid="plumb-hint" aria-hidden="true" style={{ position: "absolute", right: 14, top: "42%", background: "rgba(10,16,32,0.88)", color: "#ffd23f", border: "1px solid #ffd23f", borderRadius: 8, padding: "3px 8px", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap", opacity: hintShow ? 1 : 0, transition: "opacity 0.6s", pointerEvents: "none", boxShadow: "0 0 10px rgba(255,210,63,0.5)" }}>↕ slide to raise controls</div>
+          <div data-testid="plumb-readout" aria-hidden="true" style={{ position: "absolute", right: 14, top: "42%", background: "rgba(10,16,32,0.85)", color: "#ffd23f", border: "1px solid #ffd23f", borderRadius: 8, padding: "3px 8px", fontSize: 12, fontWeight: 800, whiteSpace: "nowrap", opacity: plumbOn ? 1 : 0, transition: plumbOn ? "opacity 0.1s" : "opacity 0.6s ease 0.5s", pointerEvents: "none" }}>Raise {raiseMm.toFixed(1)} mm</div>
+        </div>
+      )}
+      {LAYOUT === "D" && tipsOn && (phase !== "playing") && (
+        <div data-testid="tips-overlay" onClick={() => closeTips()} style={{ position: "fixed", left: 0, right: 0, top: 0, bottom: 0, zIndex: 60, background: "rgba(3,5,10,0.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12, boxSizing: "border-box" }}>
+          <div data-testid="tips-card" style={{ width: "min(94vw, 360px)", boxSizing: "border-box", background: "rgba(10,16,32,0.97)", border: "2px solid #ffd23f", borderRadius: 14, padding: "12px 14px 14px", fontFamily: theme.font.family, fontSize: 12, boxShadow: "0 8px 28px rgba(0,0,0,0.7)" }}>
+            <div style={{ fontWeight: 800, fontSize: 15, letterSpacing: "0.08em", color: "#ffd23f", marginBottom: 8, textAlign: "center" }}>PERP BOY CONTROLS</div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>⇄ LH</div><div style={{ flex: 1, color: "#e8ecf4" }}>Left-handed mode. Swaps the controls to the other side.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>BARS / 1+4</div><div style={{ flex: 1, color: "#e8ecf4" }}>Steer with the BMX bars, or switch to the 1+4 pad.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Sound</div><div style={{ flex: 1, color: "#e8ecf4" }}>Sound on or off (shows Muted).</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Restart</div><div style={{ flex: 1, color: "#e8ecf4" }}>Tap twice to restart the level.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>▼ BRAKE</div><div style={{ flex: 1, color: "#e8ecf4" }}>Hold to slow down.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>▲ FAST</div><div style={{ flex: 1, color: "#e8ecf4" }}>Hold to speed up.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Throw</div><div style={{ flex: 1, color: "#e8ecf4" }}>Big yellow button: throw the paper.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Slide to raise</div><div style={{ flex: 1, color: "#e8ecf4" }}>Drag up or down on the right edge to raise the controls 0-10 mm. Also in ⚙ Settings.</div></div>
+            <button data-testid="tips-close" onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); closeTips(); }} style={{ ...small, width: "100%", marginTop: 6, minHeight: 42, background: "#3ee07a", color: "#05230f", border: "none", fontSize: 14, letterSpacing: "0.06em" }}>GOT IT</button>
+            <div style={{ textAlign: "center", fontSize: 10, opacity: 0.6, marginTop: 6 }}>Tap anywhere to close. The ? button brings this back.</div>
+          </div>
+        </div>
+      )}
+      {LAYOUT === "D" && showSettings && (
+        <div data-testid="settings-panel" style={{ maxHeight: "calc(100dvh - 190px)", overflowY: "auto", position: "fixed", left: "50%", top: 74, transform: "translateX(-50%)", width: "min(92vw, 360px)", boxSizing: "border-box", background: "rgba(10,16,32,0.94)", border: "2px solid #ffd23f", borderRadius: 12, padding: "10px 14px 12px", zIndex: 50, color: "#f5f7fa", fontFamily: theme.font.family, boxShadow: "0 6px 20px rgba(0,0,0,0.6)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <div style={{ fontWeight: 800, fontSize: 13, letterSpacing: "0.06em", color: "#ffd23f" }}>SETTINGS</div>
+            <div data-testid="raise-readout" style={{ fontWeight: 800, fontSize: 13 }}>Raise controls: {raiseMm.toFixed(1)} mm</div>
+          </div>
+          <input data-testid="raise-slider" aria-label="Raise controls" type="range" min={0} max={10} step={0.5} value={raiseMm} onChange={(e: { target: { value: string } }): void => changeRaise(Number(e.target.value))} style={{ width: "100%", height: 32, accentColor: "#3ee07a", touchAction: "pan-x" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+            <button style={{ ...small, minHeight: 38 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset (0)</button>
+            <div style={{ fontSize: 10, opacity: 0.7, textAlign: "center", padding: "0 6px" }}>0-10 mm, saved on this phone</div>
+            <button style={{ ...small, minHeight: 38, background: "#3ee07a", color: "#05230f", border: "none" }} onClick={() => { setShowSettings(false); blurActive(); }}>Done</button>
+          </div>
+          <VoiceChatterSetting />
+          <OwnerVoiceTuning level={stageIdx + 1} accent="#ffd23f" />
+        </div>
+      )}
+      {LAYOUT === "D" && promoOn && (
+        <div data-testid="promo-overlay" style={{ position: "fixed", left: 0, right: 0, top: 0, bottom: 0, zIndex: 70, background: "rgba(3,5,10,0.88)", display: "flex", alignItems: "center", justifyContent: "center", padding: 10, boxSizing: "border-box", fontFamily: theme.font.family }}>
+          <div data-testid="promo-card" style={{ position: "relative", width: "min(94vw, 380px)", maxHeight: "96%", overflow: "hidden", boxSizing: "border-box", background: "linear-gradient(180deg, #101830 0%, #0a1020 100%)", border: "3px solid #ffd23f", borderRadius: 16, padding: "12px 12px 12px", color: "#f5f7fa", textAlign: "center", boxShadow: "0 0 0 2px #1a1206, 0 10px 30px rgba(0,0,0,0.7)" }}>
+            <button data-testid="promo-close" aria-label="Skip advert" onClick={() => { setPromoOn(false); blurActive(); if (promoFromClearRef.current) { promoFromClearRef.current = false; if (phaseRef.current === "clear") startGame(stageIdxRef.current + 1, true); } }} style={{ ...noSelect, position: "absolute", right: 8, top: 8, width: 34, height: 34, borderRadius: "50%", border: "2px solid #ffd23f", background: "rgba(10,16,32,0.95)", color: "#ffd23f", fontWeight: 800, fontSize: 16, lineHeight: 1, cursor: "pointer", zIndex: 2 }}>✕</button>
+            <div style={{ display: "inline-block", background: "#ffd166", color: "#0b0907", borderRadius: 999, padding: "3px 12px", fontSize: 11, fontWeight: 800, letterSpacing: "0.12em" }}>UNLOCKS AT LEVEL 6</div>
+            <div style={{ marginTop: 6, fontWeight: 800, fontSize: 24, lineHeight: 1.05, letterSpacing: "0.04em", color: "#ffd23f", textShadow: "2px 2px 0 #000, 0 0 12px rgba(255,183,3,0.55)" }}>PERP BOY</div>
+            <div style={{ fontWeight: 800, fontSize: 20, lineHeight: 1.1, letterSpacing: "0.14em", color: "#ffffff", textShadow: "2px 2px 0 #000" }}>PARIS PANIC</div>
+            <div style={{ marginTop: 4, fontWeight: 800, fontSize: 13, color: "#5cf59a", letterSpacing: "0.03em" }}>New city. Same chaos. More placards.</div>
+            <div style={{ position: "relative", height: 156, marginTop: 6, borderRadius: 12, overflow: "hidden", background: "linear-gradient(180deg, #2a3358 0%, #4a3f6b 66%, #3b3a48 67%, #2b2b36 100%)", border: "1px solid #3a4468" }}>
+              <img src="/promo/paris_backdrop.webp" alt="" draggable={false} style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", objectFit: "cover", pointerEvents: "none" }} />
+              <img src="/promo/bo_gown.webp" alt="" draggable={false} style={{ position: "absolute", left: "44.1%", bottom: 2, height: 122, pointerEvents: "none", filter: "drop-shadow(2px 2px 2px rgba(20,20,30,0.35))" }} />
+              <img src="/promo/minder.webp" alt="" draggable={false} style={{ position: "absolute", left: "26.6%", bottom: 2, height: 120, pointerEvents: "none", filter: "drop-shadow(2px 2px 2px rgba(20,20,30,0.35))" }} />
+              <img src="/promo/blocsign.webp" alt="" draggable={false} style={{ position: "absolute", left: "1.7%", bottom: 4, height: 106, pointerEvents: "none", filter: "drop-shadow(2px 2px 2px rgba(20,20,30,0.35))" }} />
+            </div>
+            <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, color: "#c8d0dc", letterSpacing: "0.02em" }}>Beat Level 5 to unlock Paris: Levels 6 to 10!</div>
+            <a data-testid="promo-follow" href="https://x.com/gav1n444" target="_blank" rel="noopener noreferrer" style={{ ...noSelect, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 8, minHeight: 46, borderRadius: 12, background: "linear-gradient(180deg, #22c55e, #16a34a)", color: "#031a0a", fontWeight: 800, fontSize: 15, letterSpacing: "0.04em", textDecoration: "none", boxShadow: "0 0 10px 2px rgba(34,197,94,0.55)" }}>Follow @gav1n444 for the drop</a>
+            <button data-testid="promo-continue" onClick={() => { setPromoOn(false); blurActive(); if (promoFromClearRef.current) { promoFromClearRef.current = false; if (phaseRef.current === "clear") startGame(stageIdxRef.current + 1, true); } }} style={{ ...noSelect, marginTop: 8, width: "100%", minHeight: 42, borderRadius: 12, border: "2px solid #ffd23f", background: "rgba(10,16,32,0.92)", color: "#ffd23f", fontFamily: theme.font.family, fontWeight: 800, fontSize: 14, letterSpacing: "0.06em", cursor: "pointer" }}>CONTINUE ▶</button>
+          </div>
+        </div>
+      )}
+      {(phase === "over" || (phase === "clear" && stageIdx >= STAGES.length - 1 && !onWorldComplete)) && (
+        <DailyPerpEnd score={Math.floor(gameRef.current.score)} level={gameRef.current.stage.id} papers={gameRef.current.deliveries} total={gameRef.current.subs}
+          clear={phase === "clear"} place={STAGES[stageIdx].name.toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())}
+          followHandle={follow?.handle} onPlayAgain={() => { advance(); blurActive(); }} onScoreboard={() => blurActive()} onExtraLife={phase === "over" && !extraUsedRef.current ? continueRun : undefined} pinnedPostUrl={follow?.pinnedPostUrl} bragRank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} font={theme.font.family} />
+      )}
+      {sponsorOn && <SponsorCard seconds={5} onDone={() => { sponsorOnRef.current = false; setSponsorOn(false); advance(); blurActive(); }} />}
       <LegalFooter />
     </div>
   );

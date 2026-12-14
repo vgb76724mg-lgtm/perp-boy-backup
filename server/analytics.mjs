@@ -29,7 +29,7 @@ export async function record(kind, req, key, extra = {}) {
     const k = kind === "view" && c.bot ? "bot_view" : kind;
     await sql(
       "insert into play_events (kind, device, visitor, pass_id, level, test, note) values ($1, $2, $3, $4, $5, $6, $7)",
-      [k, c.device, visitorHash(req, key), extra.passId ?? null, extra.level ?? null, c.test, k === "bot_view" ? c.ua.slice(0, 60) : null],
+      [k, c.device, visitorHash(req, key), extra.passId ?? null, extra.level ?? null, c.test, k === "bot_view" ? c.ua.slice(0, 60) : (extra.note ?? null)],
     );
   } catch (error) {
     console.error("analytics: record failed:", error?.message ?? error);
@@ -95,6 +95,8 @@ export async function readStats(publicLabel) {
     "select count(*)::int as devices, count(*) filter (where unlocked_unlimited)::int as unlocked, count(*) filter (where plays_used > 0 or seconds_used > 0)::int as devices_that_played, coalesce(sum(levels_completed), 0)::int as levels, min(created_at) as first_at, max(created_at) as last_at from passes where label = $1",
     [publicLabel],
   ))[0] ?? {};
+  // Traffic toolbox: shares / unlocks / extra lives / installs / sms-returns etc., split by where the player came from (src).
+  const traffic = await sql("select kind, coalesce(note, 'direct') as src, count(*)::int as c from play_events where kind in ('share','unlock_share','unlock_sponsor','follow','extra_life','install','sms_return','arrive','adopt','install_tip','text_link','copy_link','sponsor_view','share_lock') and not test group by 1, 2 order by 1, 3 desc");
   const fmt = (r) => ({ at: r.at, atLondon: london(r.at), device: r.device, level: r.level, player: r.player, ...(r.kind ? { kind: r.kind } : {}) });
   const starts = n(t.game_starts);
   const visitors = n(t.unique_visitors);
@@ -102,6 +104,7 @@ export async function readStats(publicLabel) {
     generatedAt: new Date().toISOString(),
     generatedAtLondon: london(new Date()),
     note: "Real human traffic only: bots/crawlers, HEAD checks and the owner are excluded. Counting began at countingSince; legacy shows the older pass-table history.",
+    traffic: traffic.map((r) => ({ kind: r.kind, src: r.src, count: n(r.c) })),
     pageViews: n(t.page_views),
     uniqueVisitors: visitors,
     gameStarts: starts,

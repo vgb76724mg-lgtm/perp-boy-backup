@@ -1,3 +1,5 @@
+import { rigFromGame, resetBikeRig, throwTwist, throwAngle, throwReach, elbow2, noteWheels } from "./bike_rig";
+import type { RigPose } from "./bike_rig";
 import {
   W, H, AX, AY, DX, DY, AHEAD, LOT, HX0, HX1, HY0, HY1,
   MAIL_X, MAIL_Y, MAT_X0, MAT_X1, MAT_Y0, MAT_Y1,
@@ -44,7 +46,7 @@ export interface Input { left: boolean; right: boolean; up: boolean; down: boole
 export interface Lot { mx: number; my: number; yL: number; kind: HouseKind; sub: boolean; num: number; matHit: boolean; mailHit: boolean; delivered: boolean; broken: boolean[]; }
 export interface Car { kind: CarKind; x: number; y: number; vy: number; active: boolean; honked: boolean; }
 export interface Mower { x: number; y: number; dir: number; }
-export interface OldMan { crazy: boolean; grump: boolean; kind: number; x: number; y: number; dir: number; spd: number; anim: number; entered: boolean; stun: number; chaseT: number; hits: number; homeX: number; seen: boolean; chasing: boolean; script: number; }
+export interface OldMan { crazy: boolean; grump: boolean; kind: number; x: number; y: number; dir: number; spd: number; anim: number; entered: boolean; stun: number; chaseT: number; hits: number; homeX: number; seen: boolean; chasing: boolean; chaser?: boolean; script: number; }
 export interface Dog { homeX: number; homeY: number; x: number; y: number; h: number; state: "sit" | "chase" | "back" | "done"; barkT: number; chaseT: number; anim: number; }
 export interface Spot { x: number; y: number; taken: boolean; }
 export interface Hz { kind: HzKind; x: number; y: number; x0: number; y0: number; hx: number; hy: number; t: number; on: boolean; hit: boolean; cd: number; dir: number; alt: boolean; n: number; pride: boolean; scored: boolean; wobble: number; }
@@ -80,7 +82,7 @@ export function newGame(st: StageConfig): Game {
     lots,
     cars: st.cars.map((c: CarSpawn): Car => ({ kind: c.kind, x: c.oncoming ? 60 : 104, y: c.y, vy: c.oncoming ? -st.carSpeedOncoming : st.carSpeedSame, active: false, honked: false })),
     mowers: st.mowerLots.map((i: number, j: number): Mower => ({ x: -40, y: lots[i].yL + 54 + ((st.mowerNudge && st.mowerNudge[j]) || 0), dir: 1 })),
-    oldMen: st.oldMen.map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, script: st.id === 5 ? i : -1 })),
+    oldMen: st.oldMen.map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, chaser: (st.oldMen.some((q: OldManSpawn) => q.crazy) ? !!o.crazy : i === st.oldMen.length - 1), script: st.id === 5 ? i : -1 })),
     manSeen: 0, voiceQ: [], shoutQ: [], foilQ: [], fellaQ: [],
     dogs: st.dogLots.map((i: number): Dog => ({ homeX: -118, homeY: lots[i].yL + 42, x: -118, y: lots[i].yL + 42, h: 5, state: "sit", barkT: 0, chaseT: 0, anim: 0 })),
     grates: st.grates.map((y: number): Spot => ({ x: 41, y, taken: false })),
@@ -316,13 +318,21 @@ export function update(g: Game, inp: Input, dt: number, sfx: (n: SoundName) => v
       m.x = clamp(m.x, 3, 27);
     } else if (!m.chasing) {
       // waiting on the pavement, pacing back and forth until Pepiboy comes into view
-      if (mAhead < 900 && mAhead > -200) {
-        m.x += m.dir * m.spd * dt;
-        if (m.x > 26) { m.x = 26; m.dir = -1; }
-        if (m.x < 4) { m.x = 4; m.dir = 1; }
-        m.anim += dt * (m.spd / 12);
+      if (mAhead < 900 && mAhead > -260) {
+        if (m.chaser) {
+          m.x += m.dir * m.spd * dt;
+          if (m.x > 26) { m.x = 26; m.dir = -1; }
+          if (m.x < 4) { m.x = 4; m.dir = 1; }
+          m.anim += dt * (m.spd / 12);
+        } else {
+          // Gavin 13 Dec 23:42: ordinary pedestrians walk the pavement at their OWN slow pace in world space (never pulled along with Perp Boy), so he overtakes them and they slide off behind
+          const wy = (m.homeX < 15 ? 1 : -1) * m.spd * 0.9;
+          m.y += wy * dt;
+          m.dir = wy > 0 ? 1 : -1;
+          m.anim += dt * (Math.abs(wy) / 12);
+        }
       }
-      if (!crashed && (manOnScreen(m.x, m.y, g.py) || (m.crazy && mAhead < CRAZY_AGGRO && mAhead > -40))) m.chasing = true;
+      if (!crashed && m.chaser && (manOnScreen(m.x, m.y, g.py) || (m.crazy && mAhead < CRAZY_AGGRO && mAhead > -40))) m.chasing = true;
     } else {
       // chase: shuffles UP the street after Pepiboy along the pavement, holding a fair gap behind him
       if (m.chaseT === 0) m.chaseT = 0.001;
@@ -970,7 +980,7 @@ export function karenVocal(id: number): KarenVocal { return KAREN_VOCAL[clamp(id
 export let karenVoiceRR = 0;               // persists across levels / restarts so the rotation keeps cycling
 export let lastFascistClip = -1;           // last FASCIST! clip actually played (Karen or Antifa Megaphone) so a Karen never repeats it back-to-back
 export const FASCIST_CLIP0 = 12;           // voice element index of the first "FASCIST!" clip (after the 12 old-guy clips)
-export const FASCIST_TRIM: number[] = [1.15, 1.30, 1.15]; // shrill / megaphone / raspy, boosted to cut cleanly through L2/L4/L5 gameplay music
+export const FASCIST_TRIM: number[] = [1, 1, 1]; // shrill / megaphone / raspy, boosted to cut cleanly through L2/L4/L5 gameplay music
 export const AF_PAL: Record<string, string> = { ...HZ_PAL, "1": "#2a2a38", "2": "#3e3e50", "3": "#4e4e64", "4": "#24242f", "5": "#5a5a72", "6": "#b3202c", "7": "#7a121c" };
 export const AF_ROWS: Record<string, string[]> = {
   antifaSign: ["....33333....", "...3111113...", "...1111111...", "...1SSSSS1...", "...1SeSeS1...", "...1KKKKK1...", "...1KKKKK1...", "....12221....", "...1211121...", "..S1211121S..", "..S.11111.S..", "....11111....", "....44.44....", "....44.44....", "....KK.KK...."],
@@ -1488,30 +1498,33 @@ export const CHASE_AHEAD = 40;     // strolling speed when level / ahead of Pepi
 export const CHASE_DROP = 44;      // when he is closer behind than the holding gap
 export const CHASE_HOLD_GAP = 62;  // fair following distance behind Pepiboy
 // Locked final-mint audio mix (Sound Mixing Desk screenshots)
-export const MIX_MASTER = 1.36;
-export const MIX_MUSIC = 0.71;
-export const BGM_GAIN = 2.0;
-export const BGM_PLAY_LEVEL = 0.55;   // gameplay: instrumental at 55% of full (down 45%) so SFX, barks, old-guy lines and the stinger stay clear
-export const BGM_FULL_LEVEL = 1.0;    // scoreboard / results / title screen: full instrumental volume
+export const MIX_MASTER = 1.0;
+export const MIX_MUSIC = 1.0;
+export const BGM_GAIN = 5.0;   // SOUND-MATCH: bed = source x0.8 like the trailer (music files are ~-15 LUFS)
+export const BGM_PLAY_LEVEL = 1.0;   // gameplay: instrumental at 55% of full (down 45%) so SFX, barks, old-guy lines and the stinger stay clear
+export const BGM_FULL_LEVEL = 0.386; // title/menu bed deliberately kept at the perfected Mk 1 level (0.386 x BGM_GAIN 5.0 = old 0.309)    // scoreboard / results / title screen: full instrumental volume
 export const BGM_SWITCH_S = 0.35;    // dual-track music: Dark Noir (menus / results / Top 5) <-> 12/21 CB instrumental (gameplay) crossfade time
 // Level 5 (Chaos Street) ONLY: the 12/21 instrumental starts as a moody whisper and swells up to the agreed gameplay volume (factor 1.0 = the normal BGM_GAIN fader x BGM_PLAY_LEVEL bus)
-export const L5_BGM_START = 0.14;    // fader factor at the very start of Level 5 (14% of the agreed volume: audible whisper, not silence)
+export const L5_BGM_START = 0.6;    // fader factor at the very start of Level 5 (14% of the agreed volume: audible whisper, not silence)
 export const L5_BGM_FULL_AT = 0.75;  // reaches 100% of the agreed volume at 75% of the street length (~1875 of 2500 units, roughly 30 s at base speed)
 export function l5BgmFactor(py: number, length: number): number {
   const t = clamp(py / Math.max(1, length * L5_BGM_FULL_AT), 0, 1);
   return L5_BGM_START + (1 - L5_BGM_START) * t * t * (3 - 2 * t); // smoothstep ease: gentle start, gentle landing
 }
 export const BGM_LEVEL_RAMP_S = 0.38; // smooth swell / dip between the two levels       // Stage 2 BGM MP3 trim into the music bus (matched by ear/LUFS to the old synth level)
-export const MIX_VOICE = 0.30;     // Star Wars droid clips are baked ~10 dB hotter than the old Toon Gremlin clips: 0.74 x 0.376 (-8.5 dB trim) keeps them just below the arcade SFX
-export const MIX_DUCK = 0.32;      // music dips cleanly to 0.32 (~-10 dB) while any NPC voice plays so L1-L4 voices pop like L5
-export const DUCK_IN_S = 0.06;     // ...over 60 ms
-export const DUCK_OUT_S = 0.35;    // ...and recovers to 1.0 over 350 ms when the line ends
-export const MIX_SFX_DIP = 0.70;   // arcade SFX dip ~-3 dB while a voice line is playing
-export const VOICE_HP_HZ = 150;    // high-pass on the voice bus so his words cut through without muddying the bass
+export const STINGER_GAIN = 0.345; // 12/21 stinger keeps its CURRENT level (old file, old gain) until Gavin approves the louder one
+export const SYNTH_FADER = 0.53;   // built-in L1 synth stays exactly as loud as now (bus is now 0.16 vs old 0.085)
+export const MIX_OUT_TRIM = 0.7;  // final output trim after the limiter (-3 dB): measured whole-mix -11.8 LUFS / peak -0.7 dBFS without it, trailer target -14 LUFS / peak <= -3 dBFS
+export const MIX_VOICE = 1.0;     // Star Wars droid clips are baked ~10 dB hotter than the old Toon Gremlin clips: 0.74 x 0.376 (-8.5 dB trim) keeps them just below the arcade SFX
+export const MIX_DUCK = 0.355;      // music dips cleanly to 0.32 (~-10 dB) while any NPC voice plays so L1-L4 voices pop like L5
+export const DUCK_IN_S = 0.08;     // ...over 60 ms
+export const DUCK_OUT_S = 0.30;    // ...and recovers to 1.0 over 350 ms when the line ends
+export const MIX_SFX_DIP = 0.50;   // arcade SFX dip ~-3 dB while a voice line is playing
+export const VOICE_HP_HZ = 90;    // high-pass on the voice bus so his words cut through without muddying the bass
 export const VOICE_STALE_MS = 1200; // a pending line older than this is dropped (only the newest pending line is kept)
 export const VOICE_GAP_MS = 600;   // breather after a line before the next one fires
 // per-clip loudness trim (ebur128 integrated LUFS, normalised to -16.3 LUFS) so all 12 clips sit evenly in the mix
-export const VOICE_TRIM: number[] = [0.977, 0.944, 1, 0.955, 0.933, 0.902, 1.047, 1.047, 1.059, 0.955, 1.096, 1.084];
+export const VOICE_TRIM: number[] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
 export const VOICE_RATE = 1.0;     // droid clips have the locked 0.79x tape speed baked in, so play them at 1.0x
 /* 12-clip unified rotation (100% original audio): clips 0-5 = deep Star Wars droid (baked 0.79x D0 G26, droid_01-06),
    clips 6-11 = halfway match (+7 semitones, same EQ match, half_01-06). Clip n and n+6 say the same line.
@@ -2160,53 +2173,113 @@ export function drawCar(ctx: CanvasRenderingContext2D, cam: number, c: Car): voi
   for (const ay of [-14, 14]) { wheelAt(ctx, cam, c.x + 12, c.y + ay, b, white); }
 }
 
+/* BIKE MOTION RIG (Gavin t996u): crank tied to distance ridden (stops when braking/crashed), eased spring lean + dodge wobble,
+   knees via 2-bone IK, torso bob per stroke, stand on the pedals when accelerating, tuck at top speed. Drawing only - hitbox unchanged. */
+let MK1_RIG_ON = true;
+let LAST_POSE: RigPose | null = null;
+let LAST_TS = 0;
+if (typeof window !== "undefined") { const w = window as unknown as Record<string, unknown>; w.__pbBikeMk = (on: boolean): void => { MK1_RIG_ON = on; resetBikeRig(); }; w.__rigPoseMk = (): (RigPose & { ts: number }) | null => (LAST_POSE ? { ...LAST_POSE, ts: LAST_TS } : null); }
+function knee2(h: Pt, f: Pt, l1: number, l2: number): Pt {
+  const dx = f[0] - h[0], dy = f[1] - h[1]; const d = Math.min(Math.hypot(dx, dy), l1 + l2 - 0.2); const an = Math.atan2(dy, dx);
+  const c = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))); const k = an - Math.acos(c);
+  return [h[0] + Math.cos(k) * l1, h[1] + Math.sin(k) * l1];
+}
 export function drawRider(ctx: CanvasRenderingContext2D, sx: number, sy: number, g: Game, head: HTMLCanvasElement): void {
+  const R = MK1_RIG_ON ? rigFromGame(g) : null;
+  if (R) { LAST_POSE = R; LAST_TS = performance.now(); }
   ctx.save();
   ctx.translate(Math.round(sx), Math.round(sy));
   if (g.crashT > 0) ctx.rotate(-1.3 * Math.min(1, (0.9 - g.crashT) * 4));
-  else ctx.rotate(g.lean * 0.12);
-  const a = g.pedal * 0.32;
+  else ctx.rotate(R ? R.roll * 1.2 : g.lean * 0.12);
+  if (R && Math.abs(R.flipS - 1) > 1e-3) ctx.scale(Math.abs(R.flipS) < 0.05 ? (R.flipS < 0 ? -0.05 : 0.05) : R.flipS, 1); // turn-around when the travel direction crosses vertical
+  if (R) { ctx.translate(-10, -3); ctx.rotate(-R.pitch * 1.6); ctx.translate(10, 3); } // nose lifts / dips on speed changes: the old bike sat at one fixed angle
+  const a = R ? R.theta : g.pedal * 0.32;
+  const fc = R && R.facing < 0 ? -1 : 1;
+  const tw = R && R.throwP > 0 ? throwTwist(R.throwP) : 0;
+  const ux = R ? 2 * R.standT + 1.5 * R.tuckT - 2.5 * tw * fc : 0;
+  const uy = R ? -4 * R.standT + 1.2 * R.tuckT + (1 - Math.cos(2 * a)) * 0.8 * (1 - R.standT) : 0;
+  // bike frame lies along the on-screen travel heading: shear about the wheel-centre midpoint C (wheelbase vector (20,-8) -> 21.5 long at the heading)
+  const CX = 0, CY = -11, WB = 21.5;
+  const sa = R ? Math.max(0.15, WB * Math.cos(R.headMk) / 20) : 1, sd = R ? (8 - WB * Math.sin(R.headMk)) / 20 : 0;
+  const inBike = (fn: () => void): void => { ctx.save(); ctx.translate(CX, CY); ctx.transform(sa, sd, 0, 1, 0, 0); ctx.translate(-CX, -CY); fn(); ctx.restore(); };
+  const hip0: Pt = [-4, -22];
+  const hipX = CX + sa * (hip0[0] - CX), hipY = hip0[1] + sd * (hip0[0] - CX);  // where the sheared hip lands
+  const inBody = (fn: () => void): void => { ctx.save(); ctx.translate(hipX - hip0[0], hipY - hip0[1]); fn(); ctx.restore(); };
   const wheel = (cx: number, cy: number): void => {
     blob(ctx, cx, cy, 7, "#101010");
     blob(ctx, cx, cy, 5, "#a8d860");
     ctx.strokeStyle = "#6a7a50"; ctx.lineWidth = 1; ctx.beginPath();
-    for (let k = 0; k < 3; k++) { const ang = a + (k * Math.PI) / 3; ctx.moveTo(cx - Math.cos(ang) * 5, cy - Math.sin(ang) * 5); ctx.lineTo(cx + Math.cos(ang) * 5, cy + Math.sin(ang) * 5); }
+    for (let k = 0; k < 3; k++) { const ang = g.pedal * 0.32 + (k * Math.PI) / 3; /* v4: wheels roll with distance, cranks+legs use crank phase a */ ctx.moveTo(cx - Math.cos(ang) * 5, cy - Math.sin(ang) * 5); ctx.lineTo(cx + Math.cos(ang) * 5, cy + Math.sin(ang) * 5); }
     ctx.stroke();
     blob(ctx, cx, cy, 1.5, "#606060");
   };
   const bb: Pt = [-1, -10];
   const p1: Pt = [bb[0] + Math.cos(a) * 4, bb[1] + Math.sin(a) * 4];
   const p2: Pt = [bb[0] - Math.cos(a) * 4, bb[1] - Math.sin(a) * 4];
-  const hip: Pt = [-4, -22];
-  line(ctx, hip, p2, "#2a6a22", 3);
-  ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(p2[0]) - 2, Math.round(p2[1]) - 1, 4, 2);
-  wheel(-10, -7);
-  wheel(10, -15);
-  ctx.lineCap = "round";
-  line(ctx, [-10, -7], bb, "#e02818", 2);
-  line(ctx, bb, [-5, -20], "#e02818", 2);
-  line(ctx, [-5, -20], [6, -21], "#e02818", 2);
-  line(ctx, bb, [6, -21], "#e02818", 2);
-  line(ctx, [6, -21], [10, -15], "#b01810", 2);
-  line(ctx, [-10, -7], [-5, -20], "#b01810", 1);
-  line(ctx, [4, -24], [9, -25], "#111111", 2);
-  ctx.fillStyle = "#111111"; ctx.fillRect(-8, -23, 6, 2);
-  ctx.lineCap = "butt";
-  poly(ctx, [[-9, -21], [2, -21], [5, -34], [-6, -36]], "#2a3ec8");
-  poly(ctx, [[0, -21], [2, -21], [5, -34], [3, -35]], "#1a2690");
-  ctx.fillStyle = "#f08820"; ctx.fillRect(2, -34, 9, 11);
-  ctx.fillStyle = "#c86010"; ctx.fillRect(2, -34, 9, 3);
-  ctx.fillStyle = "#ffffff"; ctx.fillRect(4, -37, 5, 3);
-  line(ctx, hip, p1, "#3a8a2c", 3);
-  ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(p1[0]) - 2, Math.round(p1[1]) - 1, 4, 2);
-  if (g.throwAnim > 0) {
-    line(ctx, [-5, -32], [-15, -40], "#58a038", 3);
-    ctx.fillStyle = "#ffffff"; ctx.fillRect(-20, -45, 8, 5);
-    ctx.fillStyle = "#909090"; ctx.fillRect(-20, -43, 8, 1);
-  } else {
-    line(ctx, [3, -32], [7, -25], "#58a038", 3);
-  }
-  ctx.drawImage(head, -12, -53, 25, 19);
+  const hip: Pt = [-4 + ux, -22 + uy];
+  inBike(() => {
+    if (R) { const k2 = knee2(hip, p2, 8.5, 8.5); line(ctx, hip, k2, "#060b18", 5); line(ctx, k2, p2, "#060b18", 5); line(ctx, hip, k2, "#1b2c58", 3); line(ctx, k2, p2, "#1b2c58", 3); } /* v6: denim legs with a dark outline so they read against the bike */ else line(ctx, hip, p2, "#2a6a22", 3);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(p2[0]) - 2, Math.round(p2[1]) - 1, 4, 2);
+    wheel(-10, -7);
+    wheel(10, -15);
+    if (R) { const M = ctx.getTransform(); noteWheels(M.transformPoint(new DOMPoint(-10, -7)), M.transformPoint(new DOMPoint(10, -15))); }
+    ctx.lineCap = "round";
+    line(ctx, [-10, -7], bb, "#e02818", 2);
+    line(ctx, bb, [-5, -20], "#e02818", 2);
+    line(ctx, [-5, -20], [6, -21], "#e02818", 2);
+    line(ctx, bb, [6, -21], "#e02818", 2);
+    line(ctx, [6, -21], [10, -15], "#b01810", 2);
+    line(ctx, [-10, -7], [-5, -20], "#b01810", 1);
+    line(ctx, [4, -24], [9, -25], "#111111", 2);
+    ctx.fillStyle = "#111111"; ctx.fillRect(-8, -23, 6, 2);
+    ctx.lineCap = "butt";
+  });
+  const twist = (): void => { ctx.translate(ux, uy); if (R) { ctx.translate(-3, -21); ctx.rotate(0.12 * R.tuckT - 0.3 * tw * fc); ctx.translate(3, 21); } };
+  inBody(() => {
+    ctx.save(); twist();
+    // v3: the bag rides on his BACK (behind the torso, away from the bars) so the rider reads as facing the way the bike travels; rig off keeps the old front-side bag
+    if (R) { ctx.fillStyle = "#f08820"; ctx.fillRect(-15, -34, 9, 11); ctx.fillStyle = "#c86010"; ctx.fillRect(-15, -34, 9, 3); ctx.fillStyle = "#ffffff"; ctx.fillRect(-13, -37, 5, 3); }
+    poly(ctx, [[-9, -21], [2, -21], [5, -34], [-6, -36]], "#2a3ec8");
+    poly(ctx, [[0, -21], [2, -21], [5, -34], [3, -35]], "#1a2690");
+    if (!R) { ctx.fillStyle = "#f08820"; ctx.fillRect(2, -34, 9, 11); ctx.fillStyle = "#c86010"; ctx.fillRect(2, -34, 9, 3); ctx.fillStyle = "#ffffff"; ctx.fillRect(4, -37, 5, 3); }
+    ctx.restore();
+  });
+  inBike(() => {
+    if (R) { const k1 = knee2(hip, p1, 8.5, 8.5); line(ctx, hip, k1, "#060b18", 5); line(ctx, k1, p1, "#060b18", 5); line(ctx, hip, k1, "#2c4a8c", 3); line(ctx, k1, p1, "#2c4a8c", 3); } else line(ctx, hip, p1, "#3a8a2c", 3);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(p1[0]) - 2, Math.round(p1[1]) - 1, 4, 2);
+  });
+  inBody(() => {
+    ctx.save(); twist();
+    if (R && R.throwP > 0) { // v4 anatomical throw from the shoulder: wind back ~50 deg, whip forward ~110 deg, return; drawn under the head
+      const sh: Pt = [3, -32], rest: Pt = [4, 7], d0 = Math.hypot(rest[0], rest[1]);
+      let an = Math.atan2(rest[1], rest[0]) + throwAngle(R.throwP); an = Math.max(-0.1, Math.min(2.2, an));
+      const dd = Math.min(12.5, d0 * (1 + 0.75 * (throwReach(R.throwP) - 1) / 0.3));
+      const hd: Pt = [sh[0] + Math.cos(an) * dd, sh[1] + Math.sin(an) * dd], el = elbow2(sh, hd, 8, 8);
+      // v6: one continuous OUTLINED sleeve from a shoulder cap to the wrist, then a round hand, so the arm can never read as detached
+      line(ctx, sh, el, "#0a1038", 8); line(ctx, el, hd, "#0a1038", 7); blob(ctx, sh[0], sh[1], 5, "#0a1038"); blob(ctx, hd[0], hd[1], 4.4, "#0a1038");
+      line(ctx, sh, el, "#3a56e8", 5.5); line(ctx, el, hd, "#3a56e8", 4.5); blob(ctx, sh[0], sh[1], 4, "#3a56e8"); blob(ctx, hd[0], hd[1], 3.2, "#58a038");
+      if (R.throwP < 0.25) { ctx.fillStyle = "#ffffff"; ctx.fillRect(Math.round(hd[0]) - 4, Math.round(hd[1]) - 3, 8, 5); ctx.fillStyle = "#909090"; ctx.fillRect(Math.round(hd[0]) - 4, Math.round(hd[1]) - 1, 8, 1); }
+    } else if (!R && g.throwAnim > 0) {
+      line(ctx, [-5, -32], [-15, -40], "#58a038", 3);
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(-20, -45, 8, 5);
+      ctx.fillStyle = "#909090"; ctx.fillRect(-20, -43, 8, 1);
+    } else {
+      line(ctx, [3, -32], [7, -25], "#58a038", 3);
+    }
+    ctx.restore();
+  });
+  // v5: the head is NOT rotated by the throw twist (a tilted pixel sprite read as a squashed head); it follows the neck position, keeps its tuck lean and always draws at the full 25x19
+  inBody(() => {
+    ctx.save(); ctx.translate(ux, uy);
+    if (R) {
+      const pv: Pt = [-3, -21], hc: Pt = [0.5, -43.5], c = Math.cos(-0.3 * tw * fc), n = Math.sin(-0.3 * tw * fc), rx = hc[0] - pv[0], ry = hc[1] - pv[1];
+      ctx.translate(Math.round(pv[0] + rx * c - ry * n - hc[0]), Math.round(pv[1] + rx * n + ry * c - hc[1]));
+      ctx.translate(-3, -21); ctx.rotate(0.12 * R.tuckT); ctx.translate(3, 21);
+      const M = ctx.getTransform(); const sx = Math.hypot(M.a, M.b), sy = Math.hypot(M.c, M.d); (window as unknown as Record<string, unknown>).__headDbg = { sx, sy, sk: (M.a * M.c + M.b * M.d) / (sx * sy || 1), rot: Math.atan2(M.b * Math.sign(M.a || 1), Math.abs(M.a)), w: 25 * sx, h: 19 * sy, thr: R.throwP, flip: R.flipS, ts: performance.now() }; // test hook: drawn head box
+    }
+    ctx.drawImage(head, -12, -53, 25, 19);
+    ctx.restore();
+  });
   ctx.restore();
   if (g.crashT > 0) {
     for (let i = 0; i < 5; i++) {
@@ -2759,7 +2832,7 @@ export function drawEnd(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, high:
     txt(ctx, r[1], W - 40, 32 + i * 11, r[2], 10, "right");
   });
   if (g.newHigh && Math.floor(t * 4) % 2 === 0) txt(ctx, "NEW PERSONAL BEST!", W / 2, 86, "#ff5fa2", 9, "center");
-  else if (clear && g.stage.id >= 5) txt(ctx, "ALL 5 LEVELS DONE!  LEVEL 6+ COMING SOON", W / 2, 86, "#c78cff", 9, "center");
+  else if (clear && g.stage.id >= 5) txt(ctx, "WORLD 1 DONE!  LEVEL 6: PARIS UNLOCKED!", W / 2, 86, "#c78cff", 9, "center");
   else if (clear && g.deliveries === g.subs) txt(ctx, "PERFECT ROUTE! +1000", W / 2, 86, "#7dff6a", 9, "center");
   else if (clear) txt(ctx, g.stage.teaser, W / 2, 86, "#5ff0ff", 9, "center");
   const view: BoardView = bv || { initials: DEFAULT_INITIALS, entries: [], savedRun: -1 };
