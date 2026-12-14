@@ -114,7 +114,6 @@ function bark(g: PupHost, pup: Pup, sfx: (n: SoundName) => void, line: string): 
   pup.yell = 0.75;
   pup.barkN += 1;
   sfx("bark");
-  g.pops.push({ x: pup.x, y: pup.y, h: 38, text: line, color: "#ffffff", life: 0.65, size: 11 });
 }
 
 export function updatePups(g: PupHost, dt: number, sfx: (n: SoundName) => void, crashed: boolean, onCrash: () => void): void {
@@ -361,22 +360,6 @@ function proj(x: number, y: number, h: number, cam: number): [number, number] {
   return [AX + x + (y - cam) * DX, AY + (y - cam) * DY - h];
 }
 
-function bubble(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, fg: string): void {
-  { const w = s.trim().split(/\s+/); if (w.length > 3) s = w.slice(0, 3).join(" "); } // 1-3 word bubbles only
-  ctx.font = "bold 8px monospace";
-  const w = Math.ceil(ctx.measureText(s).width) + 8;
-  const bx = Math.round(x - w / 2);
-  const by = Math.round(y - 12);
-  ctx.fillStyle = "#111118";
-  ctx.fillRect(bx - 1, by - 1, w + 2, 13);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(bx, by, w, 11);
-  ctx.fillRect(Math.round(x) - 1, by + 11, 3, 3);
-  ctx.fillStyle = fg;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(s, Math.round(x), by + 6);
-}
 
 export function drawPup(ctx: CanvasRenderingContext2D, cam: number, pup: Pup, t: number): void {
   pup.drawn = true;
@@ -414,5 +397,4 @@ export function drawPup(ctx: CanvasRenderingContext2D, cam: number, pup: Pup, t:
     ctx.fillStyle = "#e0242e";
     ctx.fillRect(px, py + 1, 7, 1);
   }
-  if (pup.yell > 0 && pup.line) bubble(ctx, pup.line, bx, by - s.height * 2 - hop - 4, pup.line.indexOf("FETCH") >= 0 ? "#c47a00" : "#202028");
 }

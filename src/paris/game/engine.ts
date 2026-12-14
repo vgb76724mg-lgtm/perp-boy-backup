@@ -455,7 +455,7 @@ export function update(g: Game, inp: Input, dt: number, sfx: (n: SoundName) => v
       moveToward(d, Math.min(g.px, 24), g.py + 8, st.dogSpeed * dt);
       if (d.x < d.homeX) d.x = d.homeX;
       d.barkT -= dt;
-      if (d.barkT <= 0) { d.barkT = 0.7; sfx("bark"); pop(g, d.x, d.y, "WOOF!", "#ffffff", 22); }
+      if (d.barkT <= 0) { d.barkT = 0.7; sfx("bark"); }
       if (g.py - d.y > 45 || d.chaseT > 4.5) d.state = "back";
     } else if (d.state === "back") {
       moveToward(d, d.homeX, d.homeY, 50 * dt);
@@ -578,7 +578,7 @@ export function updHazards(g: Game, dt: number, sfx: (n: SoundName) => void, cra
           moveToward(h, Math.min(g.px, h.x0 + GUARD_CHAIN), g.py + 6, 95 * dt);
           const dx = h.x - h.x0, dy = h.y - h.y0, d = Math.sqrt(dx * dx + dy * dy);
           if (d > GUARD_CHAIN) { h.x = h.x0 + (dx / d) * GUARD_CHAIN; h.y = h.y0 + (dy / d) * GUARD_CHAIN; }
-          if (h.cd <= 0) { h.cd = 0.6; sfx("bark"); pop(g, h.x, h.y, "WOOF!", "#ffffff", 24); }
+          if (h.cd <= 0) { h.cd = 0.6; sfx("bark"); }
         } else moveToward(h, h.x0, h.y0, 40 * dt);
         h.dir = g.px >= h.x ? 1 : -1;
         break;
@@ -749,6 +749,7 @@ export function bubble(ctx: CanvasRenderingContext2D, s: string, x: number, y: n
   ctx.font = "bold 8px monospace";
   const w = Math.ceil(ctx.measureText(s).width) + 8;
   const bx = Math.round(x - w / 2), by = Math.round(y - 12);
+  if (x < 18 || x > W - 18 || y < 22 || y > H - 62 || bx < 2 || bx + w > W - 2) return;
   ctx.fillStyle = "#111118"; ctx.fillRect(bx - 1, by - 1, w + 2, 13);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, by, w, 11);
   ctx.fillRect(Math.round(x) - 1, by + 11, 3, 3);
@@ -2554,7 +2555,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
   }
   front.sort((a: Drawable, b: Drawable) => a.k - b.k);
   front.forEach((d: Drawable) => d.f());
-  if (PARIS && PERP_SAY && PERP_SAY.until > g.time) { const pp = proj(g.px, g.py, pb, cam); frBubble(ctx, PERP_SAY.text, pp[0], pp[1] - (MK1_RIDER_ON ? 58 : PARIS && castImg("perp") ? CAST_H.perp + 6 : 36), PERP_SAY.col); }
+  if (PARIS && PERP_SAY && PERP_SAY.until > g.time) { const pp = proj(g.px, g.py, pb, cam); frBubble(ctx, PERP_SAY.text, pp[0], pp[1] - (MK1_RIDER_ON ? 58 : PARIS && castImg("perp") ? CAST_H.perp + 6 : 36), PERP_SAY.col, "perp", "#46d36a"); }
   // per-level sky tint: morning blue (L1), crisp late morning (L2), golden sunset (L3), orange-to-violet twilight (L4), purple/indigo dusk (L5)
   const sky = g.stage.sky;
   const dusk = ctx.createLinearGradient(0, 0, 0, H);
@@ -3032,7 +3033,7 @@ export function pimg(k: string): HTMLImageElement | null {
   return im.complete && im.naturalWidth > 0 ? im : null;
 }
 export function preloadParis(): void { for (const k of ["gendarme", "waiter", "peddler", "mime", "rainbow1", "rainbow2", "rainbow3", "blader1", "blader3", "rabble", "gilets", "lebiro", "mackerel", "bo_bythen"]) pimg(k); for (const b of BO_SPRITES) boImg(b); preloadCast(); preloadRound2(); }
-const BADGE_CAST: Record<string, string> = { mackerel: "mackerel", lebiro: "lebiro", waiter: "waiter", gilets: "protestor", peddler: "baker", karen: "karen", gendarme: "gendarme" };
+const BADGE_CAST: Record<string, string> = { mackerel: "mackerel", lebiro: "lebiro", waiter: "waiter", gilets: "protestor", peddler: "baker", karen: "karen", gendarme: "gendarme", perp: "perp" };
 export function badge(ctx: CanvasRenderingContext2D, k: string, x: number, y: number, r: number, ring: string): void {
   const im = k === "karen" ? null : pimg(k); // karen has a caricature portrait only (no legacy jpg)
   ctx.save();
@@ -3057,12 +3058,25 @@ export function badge(ctx: CanvasRenderingContext2D, k: string, x: number, y: nu
   } else { ctx.fillStyle = "#3a3a50"; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
   ctx.restore();
 }
+const BUB_ST: Map<string, { start: number; last: number; block: number }> = new Map();
+/** a bubble may only show while its speaker AND the whole box are on screen (no clamping to the edge, no orphan after the speaker leaves); each speaker gets one short bubble, then a rest. */
+function bubbleOk(key: string, x: number, y: number, w: number, hasBadge: boolean): boolean {
+  if (x < 18 || x > W - 18 || y < 22 || y > H - 62) return false;
+  const bx = x - w / 2;
+  if (bx - (hasBadge ? 14 : 2) < 2 || bx + w > W - 2) return false;
+  const nowMs = performance.now();
+  let st = BUB_ST.get(key);
+  if (st && nowMs < st.block) return false;
+  if (!st || nowMs - st.last > 400) { st = { start: nowMs, last: nowMs, block: 0 }; BUB_ST.set(key, st); }
+  else { st.last = nowMs; if (nowMs - st.start > 2600) { st.block = nowMs + 7000; return false; } }
+  return true;
+}
 export function frBubble(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, fg: string, k?: string, ring?: string): void {
   s = cap3(s);
   ctx.font = "bold 8px monospace";
   const w = Math.ceil(ctx.measureText(s).width) + 10;
   const bx = Math.round(x - w / 2); const by = Math.round(y - 14);
-  if (x < -4 || x > W + 4) return; /* source off-screen: draw nothing (never clamp a bubble to the screen edge) */
+  if (!bubbleOk(k || "perp", x, y, w, !!k)) return;
   ctx.fillStyle = "#111118"; ctx.fillRect(bx - 1, by - 1, w + 2, 14);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(bx, by, w, 12);
   ctx.fillStyle = "#111118"; ctx.fillRect(Math.round(x) - 2, by + 12, 5, 3);
@@ -3140,9 +3154,12 @@ export function pruneFella(g: Game): void {
   if (g.fellaQ.length === 0) return;
   g.fellaQ = g.fellaQ.filter((v: number) => g.time - (QAT.get(v) ?? g.time) <= (v >= BO_VOICE_INDEX && v < BO_VOICE_INDEX + 6 ? (BO_HALF.has(v) && !BO_APPROACH_IDX.has(v) ? 4.5 : 16) : CHAIN_VO.has(v) ? 9 : PRIO_VO.has(v) ? 4.5 : VOICE_STALE_MS / 1000));
 }
+const PERP_BUB_T: Map<string, number> = new Map();
 export function perpSay(g: Game, text: string, vo: number): void {
   if (PERP_SAY && PERP_SAY.until > g.time && PERP_SAY.text === text) return;
-  PERP_SAY = { text, until: g.time + 2.4, col: "#c01818" };
+  /* the voice always plays; the BOX is rationed (round 2): at most one Perp bubble per 9 s and never the same text twice within 40 s */
+  const lastT = PERP_BUB_T.get(text) ?? -99, anyT = PERP_BUB_T.get("*") ?? -99;
+  if (g.time - lastT > 40 && g.time - anyT > 9) { PERP_SAY = { text, until: g.time + 2.0, col: "#c01818" }; PERP_BUB_T.set(text, g.time); PERP_BUB_T.set("*", g.time); }
   frVoice(g, vo);
 }
 /* Gavin-approved comedy clips (13 Dec): 41 "Mange tout, mange tout!", 42 "Bonnet de douche, Mackerel!" (Perp Boy, Del-style cheeky banter),
@@ -3257,6 +3274,7 @@ export function drawParisHazard(ctx: CanvasRenderingContext2D, cam: number, h: H
   const base = h.x > ROAD_X0 ? -3 : 0;
   const p = proj(h.x, h.y, base, cam);
   const bx = Math.round(p[0]), by = Math.round(p[1]);
+  const hfl = travelFlip(h, h.x, h.y, cam, h.dir < 0);
   const stunned = (STUN.get(h) || 0) > now;
   if (h.kind === "drum") { drawKiosk(ctx, cam, h); return true; }
   if (h.kind === "wheelie") { drawFireBin(ctx, bx, by, t + h.y0 * 0.37, 2, h.wobble); return true; }
@@ -3281,7 +3299,7 @@ export function drawParisHazard(ctx: CanvasRenderingContext2D, cam: number, h: H
   ctx.save();
   if (stunned) { ctx.translate(bx, by); ctx.rotate(Math.sin(now * 18) * 0.35); ctx.translate(-bx, -by); }
   const rx = reactOf(h, now);
-  if (!(rx && drawReactCast(ctx, CAST_OF[h.kind], rx, bx, by, h.dir < 0)) && !drawCastWalk(ctx, h.kind, bx, by, h.dir < 0, h, h.x, h.y)) drawSpriteAt(ctx, s, bx, by, h.dir < 0);
+  if (!(rx && drawReactCast(ctx, CAST_OF[h.kind], rx, bx, by, hfl)) && !drawCastWalk(ctx, h.kind, bx, by, hfl, h, h.x, h.y)) drawSpriteAt(ctx, s, bx, by, hfl);
   ctx.restore();
   if (rx) drawReactIcon(ctx, rx, CAST_OF[h.kind], bx, by - top, now);
   if (h.kind === "cop") { // truncheon: swings hard at Yellow Vests, friendly wave around lefties
@@ -3313,11 +3331,12 @@ export function drawParisMan(ctx: CanvasRenderingContext2D, cam: number, m: OldM
   const stunned = m.stun > 0;
   ellipse(ctx, p[0], p[1] - 1, 12, 3.5, "rgba(0,0,0,0.3)");
   const mkey = "man" + (m.kind % 4), s = fr[mkey], top = castTop(mkey, 30);
+  const mfl = travelFlip(m, m.x, m.y, cam, m.dir < 0);
   const bx = Math.round(p[0]), by = Math.round(p[1] + 2 - (f === 1 && !stunned ? 2 : 0));
   ctx.save();
   if (stunned) { ctx.translate(bx, by); ctx.rotate(m.stun > MAN_STUN - 0.5 ? -Math.PI / 2 * (m.dir < 0 ? -1 : 1) : Math.sin(m.stun * 16) * 0.22); ctx.translate(-bx, -by); }
   const rxm = reactOf(m, now);
-  if (!(rxm && drawReactCast(ctx, CAST_OF[mkey], rxm, bx, by, m.dir < 0)) && !drawCastWalk(ctx, mkey, bx, by, m.dir < 0, m, m.x, m.y)) drawSpriteAt(ctx, s, bx, by, m.dir < 0);
+  if (!(rxm && drawReactCast(ctx, CAST_OF[mkey], rxm, bx, by, mfl)) && !drawCastWalk(ctx, mkey, bx, by, mfl, m, m.x, m.y)) drawSpriteAt(ctx, s, bx, by, mfl);
   ctx.restore();
   if (rxm) drawReactIcon(ctx, rxm, CAST_OF[mkey], bx, by - top, now);
   if (stunned) for (let i = 0; i < 3; i++) { const a = now * 6 + i * 2.1; ctx.fillStyle = "#7dff6a"; ctx.fillRect(Math.round(bx + Math.cos(a) * 7), Math.round(by - 26 - (top - 30) + Math.sin(a) * 2) + 4, 2, 3); }
@@ -4530,6 +4549,7 @@ function drawParisTinfoil(ctx: CanvasRenderingContext2D, h: Hz, bx: number, by: 
   const rx = reactOf(h, now);
   drawCast(ctx, "tinfoil", bx, by, h.dir < 0);
   ctx.restore();
+  if (bx < 8 || bx > W - 40 || by < 90 || by > H - 8) { if (rx) drawReactIcon(ctx, rx, "tinfoil", bx, by - 62, now); return; }
   ctx.fillStyle = "#111118"; ctx.fillRect(bx - 4, by - 80, 30, 13); ctx.fillStyle = "#ffffff"; ctx.fillRect(bx - 3, by - 79, 28, 11);
   ctx.fillStyle = "#c01818"; ctx.font = "bold 7px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("WAKE UP!", bx + 11, by - 73);
   if (h.cd > 0) { const cue = tinfoilCue(R2_LVL, h.y0); bubble(ctx, cue === "told" ? "TOLD YOU!" : "WAKE UP...", bx, by - 92, cue === "told" ? "#2a6ad8" : "#c01818"); }
@@ -4741,6 +4761,20 @@ function walkState(obj: object, c: string, wx: number, wy: number): WalkS {
   if (Math.abs(sx) > 0.02) s.fwd = sx > 0 ? 1 : -1;
   return s;
 }
+/** apparent screen-space travel facing (round 2): a person who is really walking faces the way they visibly drift across the screen (camera scroll included); idle people keep the given facing. */
+const TRV: WeakMap<object, { x: number; y: number; sx: number; mv: number; acc: number; left: boolean; init: boolean }> = new WeakMap();
+export function travelFlip(obj: object, x: number, y: number, cam: number, dflt: boolean): boolean {
+  const sx = x + (y - cam) * 0.58;
+  let s = TRV.get(obj);
+  if (!s) { s = { x, y, sx, mv: 0, acc: 0, left: dflt, init: true }; TRV.set(obj, s); return dflt; }
+  const d = Math.hypot(x - s.x, y - s.y);
+  if (d > 30) { s.x = x; s.y = y; s.sx = sx; s.mv = 0; s.acc = 0; return dflt; }
+  s.mv = s.mv * 0.9 + d; s.acc = s.acc * 0.85 + (sx - s.sx);
+  s.x = x; s.y = y; s.sx = sx;
+  if (s.mv < 0.25) { s.left = dflt; return dflt; }
+  if (s.acc < -0.3) s.left = true; else if (s.acc > 0.3) s.left = false;
+  return s.left;
+}
 /** walking caricature: same footprint/anchor as drawCast (feet at by), returns false when there is no caricature */
 export function drawCastWalk(ctx: CanvasRenderingContext2D, kind: string, bx: number, by: number, flip: boolean, obj: object, wx: number, wy: number): boolean {
   const c = CAST_OF[kind];
@@ -4761,7 +4795,7 @@ export function drawCastWalk(ctx: CanvasRenderingContext2D, kind: string, bx: nu
   ctx.translate(Math.round(bx), Math.round(by));
   if (CAST_LEFT.has(c)) flip = !flip;
   if (flip) ctx.scale(-1, 1);
-  const fwdL = (flip ? -s.fwd : s.fwd);
+  const fwdL = CAST_LEFT.has(c) ? -1 : 1; /* legs always swing the way the sprite faces */
   if (!parts) { // no leg rig (skirt / prop at the feet): body bob + sway only
     ctx.translate(0, bob); ctx.rotate(sway * 0.6 + lean * 0.5 * fwdL + rnd); ctx.scale(glance, 1);
     ctx.drawImage(k.cv, -k.w / 2, -k.h, k.w, k.h); ctx.restore(); return true;
