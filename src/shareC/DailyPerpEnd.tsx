@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { ShareData } from "./card";
 import { drawDailyPerpCard, cardJpeg, dataUrlToFile, fmtScore, headlineLines, subhead, loadDailyPerpFonts } from "./card";
+import { editionFor, streetDataUrl } from "./edition";
+import InstallTip, { installTipEligible } from "../traffic/InstallTip";
+import { logEvent } from "../traffic/traffic";
 import { pickCaption, intentUrl, newShareId } from "./captions";
 
 /* "The Daily Perp" end screen (game over / full clear). Design box 390x844, scaled to fit any phone.
@@ -16,8 +19,14 @@ type ShareData_ = { files?: File[]; text?: string; url?: string; title?: string 
 let advertBlob: Promise<Blob | null> | null = null;
 const getAdvert = (): Promise<Blob | null> => (advertBlob ??= fetch(ADVERT, { cache: "no-cache" }).then((r) => (r.ok ? r.blob() : null)).catch(() => { advertBlob = null; return null; }));
 
-export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => void; onScoreboard: () => void; followHandle?: string }) {
-  const { onPlayAgain, onScoreboard, followHandle } = props;
+export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => void; onScoreboard: () => void; followHandle?: string; onExtraLife?: () => void }) {
+  const { onPlayAgain, onScoreboard, followHandle, onExtraLife } = props;
+  const [tip, setTip] = useState(false);
+  useEffect(() => { // install tip: only after a completed run, once per visit, until dismissed forever
+    try { if (!installTipEligible() || sessionStorage.getItem("pb_tip_seen")) return; } catch { return; }
+    const t = window.setTimeout(() => { try { sessionStorage.setItem("pb_tip_seen", "1"); } catch { /* ignore */ } setTip(true); }, 1600);
+    return () => window.clearTimeout(t);
+  }, []);
   const d: ShareData = useMemo(() => ({ score: props.score, level: props.level, papers: props.papers, total: props.total, clear: props.clear, place: props.place }), [props.score, props.level, props.papers, props.total, props.clear, props.place]);
   const [scale, setScale] = useState(1);
   const [ready, setReady] = useState(false);
@@ -56,13 +65,24 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
 
   const shareX = (): void => {
     const cap = pickCaption(d);
-    void upload(); setNote("sent");
+    void upload(); setNote("sent"); logEvent("share", { src: "x", level: d.level });
     const w = window.open(intentUrl(cap, shareUrl), "_blank", "noopener");
     if (!w) window.location.href = intentUrl(cap, shareUrl);
   };
+  const extraLife = async (): Promise<void> => { // one share = one continue, max once per game (trust-based)
+    if (!onExtraLife) return;
+    const cap = pickCaption(d);
+    void upload();
+    const n = navigator as Navigator & { share?: (x: ShareData_) => Promise<void> };
+    if (phone && n.share) {
+      try { await n.share({ text: cap, url: shareUrl }); } catch (e) { if ((e as Error)?.name === "AbortError") return; }
+    } else { const w = window.open(intentUrl(cap, shareUrl), "_blank", "noopener"); if (!w) { window.location.href = intentUrl(cap, shareUrl); } }
+    logEvent("extra_life", { level: d.level });
+    onExtraLife();
+  };
   const shareFile = async (): Promise<void> => {
     const cap = pickCaption(d);
-    void upload(); setNote("sent");
+    void upload(); setNote("sent"); logEvent("share", { src: videoOk ? "video" : "card", level: d.level });
     let file: File | null = null;
     if (videoOk) { const b = await getAdvert(); if (b) file = new File([b], "perp-boy.mp4", { type: "video/mp4" }); }
     else if (card) file = dataUrlToFile(card, "perp-boy-daily-perp.jpg");
@@ -72,6 +92,8 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
 
   if (gone) return null;
   const [h1, h2] = headlineLines(d);
+  const ed = editionFor(d);
+  const PH = 188, PW = 356;
   const abs: CSSProperties = { position: "absolute" };
   const btn: CSSProperties = { ...abs, left: 14, right: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, border: "4px solid " + INK, borderRadius: 6, cursor: "pointer", padding: 0, WebkitTapHighlightColor: "transparent", userSelect: "none" };
   const date = new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).toUpperCase().replace(",", "");
@@ -85,16 +107,15 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
         <div style={{ margin: "6px 14px 0", borderTop: "3px solid " + INK, borderBottom: "1px solid " + INK, padding: "3px 0", display: "flex", justifyContent: "space-between", font: "bold 10px 'DP OldB', serif", letterSpacing: "0.1em" }}>
           <span>{date}</span><span>{d.clear ? "FULL ROUND EDITION" : "GAME OVER EDITION"}</span><span>PRICE: 1 DIGNITY</span>
         </div>
-        <div data-testid="dp-headline" style={{ margin: "10px 14px 0", font: "50px/.95 'DP Abril', serif" }}>{h1}<br />{h2}</div>
+        <div data-testid="dp-headline" style={{ margin: "10px 14px 0", font: (Math.max(h1.length, h2.length) > 12 ? 38 : Math.max(h1.length, h2.length) > 11 ? 44 : 50) + "px/.95 'DP Abril', serif", whiteSpace: "nowrap" }}>{h1}<br />{h2}</div>
         <div style={{ margin: "8px 14px 0", font: "italic 15px/1.2 'DP OldI', serif", borderTop: "2px solid " + INK, paddingTop: 5, height: 26, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{subhead(d)}</div>
-        <div style={{ ...abs, left: 14, right: 14, top: 240, height: 188, border: "3px solid " + INK, overflow: "hidden", background: "#8a8f99 url(/promo/paris_backdrop.webp) 35% center/cover", filter: "grayscale(.75) sepia(.35) contrast(1.05)" }}>
-          <img src="/share/perp.webp" alt="" draggable={false} style={{ ...abs, left: 14, top: 46, height: 136 }} />
-          <img src="/share/pair_drop.webp" alt="" draggable={false} style={{ ...abs, left: 150, top: 4, height: 180 }} />
+        <div style={{ ...abs, left: 14, right: 14, top: 240, height: 188, border: "3px solid " + INK, overflow: "hidden", background: ed.bg === "paris" ? "#8a8f99 url(/promo/paris_backdrop.webp) 35% center/cover" : "#8a8f99 url(" + streetDataUrl() + ") center/cover", filter: "grayscale(.75) sepia(.35) contrast(1.05)" }} data-world={ed.world}>
+          {ed.cast.map((k) => <img key={k.src} src={k.src} alt="" draggable={false} style={{ ...abs, ...(k.x > 0.9 ? { right: 104 } : { left: k.x * PW }), top: k.y * PH, height: k.h * PH }} />)}
         </div>
         <div style={{ ...abs, right: 6, top: 250, width: 92, height: 92, borderRadius: "50%", border: "5px double #c1121f", color: "#c1121f", transform: "rotate(12deg)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "rgba(232,220,191,.9)", font: "24px/1 'DP Anton', sans-serif" }}>
           <div style={{ font: "bold 11px 'DP Oswald', sans-serif", letterSpacing: "0.2em" }}>{d.clear ? "FULL" : "GAME"}</div>{d.clear ? "CLEAR" : "OVER"}
         </div>
-        <div style={{ ...abs, left: 14, right: 14, top: 432, font: "italic 10px 'DP OldI', serif" }}>Bo By-then, seconds before the incident.</div>
+        <div style={{ ...abs, left: 14, right: 14, top: 432, font: "italic 10px 'DP OldI', serif" }}>{ed.photo}</div>
         <div data-testid="dp-stats" style={{ ...abs, left: 14, right: 14, top: 452, display: "flex", border: "3px solid " + INK, background: "rgba(255,255,255,.25)" }}>
           {([["SCORE", fmtScore(d.score)], ["LEVEL", d.level + (d.level >= 6 ? " · PARIS" : "")], ["PAPERS", d.papers + " / " + d.total]] as [string, string][]).map(([k, v], i) => (
             <div key={k} style={{ flex: 1, padding: "5px 8px", borderLeft: i ? "2px solid " + INK : "none" }}>
@@ -103,7 +124,9 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
             </div>
           ))}
         </div>
-        <div style={{ ...abs, left: 14, right: 14, top: 524, textAlign: "center", font: "italic 15px/1.2 'DP OldI', serif" }}>"Not again, sir," said Minder A, picking up the evidence.</div>
+        {onExtraLife && !d.clear ? (
+          <button data-testid="dp-extra-life" onClick={() => void extraLife()} style={{ ...btn, top: 518, height: 38, left: 40, right: 40, borderWidth: 3, borderRadius: 999, background: "#ffd23f", color: INK, boxShadow: "0 3px 0 #7a5a00", font: "bold 15px 'DP Oswald', sans-serif", letterSpacing: "0.06em" }}>❤️ SHARE FOR AN EXTRA LIFE</button>
+        ) : <div style={{ ...abs, left: 14, right: 14, top: 524, textAlign: "center", font: "italic 15px/1.2 'DP OldI', serif" }}>{ed.quote}</div>}
         <div style={{ ...abs, left: 0, right: 0, top: 560, height: 284, animation: "dpUp .45s cubic-bezier(.2,.9,.3,1.15)" }}>
           <button data-testid="dp-play-again" onClick={() => { if (ready) onPlayAgain(); }} style={{ ...btn, top: 6, height: 86, background: INK, boxShadow: "0 5px 0 #7a1010", opacity: ready ? 1 : 0.85 }}>
             <span style={{ font: "44px 'DP Anton', Impact, sans-serif", color: "#ffd23f", letterSpacing: "0.06em" }}>▶ PLAY AGAIN</span>
@@ -124,6 +147,7 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
             🏆 SCOREBOARD &amp; INITIALS ▸
           </button>
         </div>
+        {tip && <InstallTip handle={followHandle || "gav1n444"} onClose={() => setTip(false)} />}
         {note === "sent" && <div data-testid="dp-note" style={{ ...abs, left: 0, right: 0, top: 548, textAlign: "center", font: "bold 10px 'DP Oswald', sans-serif", letterSpacing: "0.14em", color: "#c1121f" }}>HOLD THE FRONT PAGE: YOUR CARD IS READY</div>}
       </div>
     </div>

@@ -15,6 +15,18 @@ let lastPrune = 0;
 const clampInt = (v, lo, hi) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (n) => Math.max(0, Math.floor(n)).toLocaleString("en-US");
+// Level-matched headlines, in step with src/shareC/edition.ts (L1 suit, L2-5 gown, Paris L6-10).
+const EDITION_HEADLINES = {
+  suit: [["BO BY-THEN", "SUITED &amp; BOOTED"], ["SUIT YOURSELF,", "BO!"], ["BO'S BIG DAY", "OUT: CHAOS"]],
+  gown: [["BO'S PANTS:", "DOWN!"], ["GOWN &amp; OUT!", "BO'S BAD DAY"], ["POLKA-DOT", "PANIC!"]],
+  paris: [["SACRÉ BLEU,", "BO!"], ["OOH LA LA!", "BO IN PARIS"], ["ZUT ALORS!", "PANTS AU REVOIR"]],
+};
+export function editionHeadline(level, score, cleared) {
+  if (cleared) return "FULL ROUND<br>DELIVERED!";
+  const set = level <= 1 ? EDITION_HEADLINES.suit : level >= 6 ? EDITION_HEADLINES.paris : EDITION_HEADLINES.gown;
+  const h = set[Math.floor(Math.max(0, score || 0) / 10) % set.length];
+  return h[0] + "<br>" + h[1];
+}
 export const placeFor = (level) => (level >= PARIS ? "Paris" : LEVEL_NAMES[level - 1] || "the High Street");
 
 function limited(req) {
@@ -68,7 +80,7 @@ function landingHtml(origin, id, row) {
   const score = known ? fmt(row.score) : "";
   const level = known ? row.level : 0;
   const place = known ? placeFor(level) : "";
-  const headline = known && row.cleared ? "FULL ROUND<br>DELIVERED!" : "BO'S PANTS:<br>DOWN!";
+  const headline = editionHeadline(known ? Number(row.level) : 2, known ? Number(row.score) : 0, known && row.cleared);
   const title = known ? score + " pts on PERP BOY: " + (row.cleared ? "the full round, delivered!" : "Bo's pants: DOWN!") : "PERP BOY: Bo's pants: DOWN!";
   const desc = known ? "A rider scored " + score + " on Level " + level + " (" + place + "). Beat that. Free on your phone, no download." : "Deliver the news, dodge the protesters. Free on your phone, no download.";
   const img = known && row.has_image ? origin + "/s/" + id + ".jpg" : origin + "/og-perp-boy.png";

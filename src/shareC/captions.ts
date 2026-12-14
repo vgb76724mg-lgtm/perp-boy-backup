@@ -7,7 +7,9 @@ export function captionOptions(d: ShareData): string[] {
   const p = d.papers === 1 ? "1 paper" : d.papers + " papers";
   return [
     (d.level >= 6 ? "I got Bo By-then to Paris" : "I got Bo By-then to Level " + d.level) + " 🗞️🚲 " + s + " pts. Beat that 👇",
-    "Bo's pants: DOWN 🩲 My score: " + s + ". Your move 👇",
+    d.level <= 1 ? "Bo By-then turned up in his best suit. I turned up with " + s + " pts 👔🚲 Your move 👇"
+      : d.level >= 6 ? "Sacré bleu! " + s + " pts in Paris on PERP BOY 🥖🚲 Your move 👇"
+      : "Bo's pants: DOWN 🩲 My score: " + s + ". Your move 👇",
     p + " delivered, Bo's dignity not. " + s + " on PERP BOY 🐸🚲 Beat that 👇",
   ];
 }

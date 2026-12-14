@@ -1,3 +1,4 @@
+import { editionFor, drawStreet } from "./edition";
 /* The Daily Perp score card: drawn in code on a 1200x628 canvas (all text rendered here, never baked into art).
    Bottom-left stays text-free because X draws its domain label there. No follow ask on the card, ever. */
 export interface ShareData { score: number; level: number; papers: number; total: number; clear: boolean; place: string }
@@ -25,10 +26,8 @@ export function loadImg(src: string): Promise<HTMLImageElement | null> {
   return p;
 }
 export const fmtScore = (n: number): string => Math.max(0, Math.floor(n)).toLocaleString("en-US");
-export function headlineLines(d: ShareData): [string, string] { return d.clear ? ["FULL ROUND", "DELIVERED!"] : ["BO'S PANTS:", "DOWN!"]; }
-export function subhead(d: ShareData): string {
-  return d.clear ? "Rider delivers the lot for " + fmtScore(d.score) + " as Paris looks away" : "Rider scores " + fmtScore(d.score) + " in " + d.place + " as minder looks away";
-}
+export function headlineLines(d: ShareData): [string, string] { return editionFor(d).head; }
+export function subhead(d: ShareData): string { return editionFor(d).sub; }
 
 function spaced(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, sp: number, align: "left" | "center" | "right"): void {
   const ws = [...text].map((c) => ctx.measureText(c).width);
@@ -46,7 +45,8 @@ function fitFont(ctx: CanvasRenderingContext2D, text: string, fam: string, size:
 
 export async function drawDailyPerpCard(d: ShareData): Promise<HTMLCanvasElement> {
   await loadDailyPerpFonts();
-  const [bg, perp, pair] = await Promise.all([loadImg("/promo/paris_backdrop.webp"), loadImg("/share/perp.webp"), loadImg("/share/pair_drop.webp")]);
+  const ed = editionFor(d);
+  const [bg, ...cast] = await Promise.all([ed.bg === "paris" ? loadImg("/promo/paris_backdrop.webp") : Promise.resolve(null), ...ed.cast.map((k) => loadImg(k.src))]);
   const W = 1200, H = 628;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d");
@@ -88,8 +88,9 @@ export async function drawDailyPerpCard(d: ShareData): Promise<HTMLCanvasElement
   if (p) {
     p.fillStyle = "#8a8f99"; p.fillRect(0, 0, pw, ph);
     if (bg) { const s = Math.max(pw / bg.width, ph / bg.height); const iw = bg.width * s, ih = bg.height * s; p.drawImage(bg, (pw - iw) * 0.4, (ph - ih) / 2, iw, ih); }
-    if (pair) { const h = 340, w = (pair.width * h) / pair.height; p.drawImage(pair, 150, 30, w, h); }
-    if (perp) { const h = 250, w = (perp.width * h) / perp.height; p.drawImage(perp, 12, 120, w, h); }
+    else drawStreet(p, pw, ph);
+    // cast: x is a fraction of the photo WIDTH (0 = left edge, 1 = right edge for the sprite's right side when > 0.9)
+    ed.cast.forEach((k, i) => { const im = cast[i]; if (!im) return; const h = k.h * ph, w = (im.width * h) / im.height; const x = k.x > 0.9 ? pw - w - 6 : k.x * pw; p.drawImage(im, x, k.y * ph, w, h); });
     const id = p.getImageData(0, 0, pw, ph); const a = id.data;
     for (let i = 0; i < a.length; i += 4) { // newsprint: mostly grey with a sepia tint (works on every browser, no ctx.filter needed)
       const gr = 0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2];
@@ -100,7 +101,7 @@ export async function drawDailyPerpCard(d: ShareData): Promise<HTMLCanvasElement
     ctx.drawImage(pc, px, py);
   }
   ctx.lineWidth = 4; ctx.strokeRect(px, py, pw, ph);
-  ctx.font = "italic 14px 'DP OldI', serif"; ctx.fillText("Bo By-then, seconds before the incident. Minder A (right) was", px, 560); ctx.fillText("unavailable for comment.", px, 577);
+  ctx.font = "italic 14px 'DP OldI', serif"; ctx.fillText(ed.photo, px, 560, pw); ctx.fillText("Minder A was unavailable for comment.", px, 577, pw);
   // red stamp
   ctx.save(); ctx.translate(1095, 460); ctx.rotate((12 * Math.PI) / 180);
   ctx.fillStyle = "rgba(232,220,191,0.9)"; ctx.beginPath(); ctx.arc(0, 0, 75, 0, Math.PI * 2); ctx.fill();

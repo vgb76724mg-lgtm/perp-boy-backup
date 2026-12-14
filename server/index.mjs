@@ -16,7 +16,7 @@ const COOKIE = "perp_pass";
 const PUBLIC_LABEL = "Public X Drop";
 const DEFAULT_FREE_PLAYS = 5;
 const DEFAULT_FREE_MINUTES = 15;
-const DROP_PER_IP_PER_HOUR = 5;
+const DROP_PER_IP_PER_HOUR = Number(process.env.PB_TEST_DROP_PER_IP) > 0 && process.env.RENDER !== "true" ? Number(process.env.PB_TEST_DROP_PER_IP) : 5; // local tests may raise it; never set on Render
 const DROP_GLOBAL_PER_HOUR = 1000;
 
 function ownerPin() {
@@ -128,14 +128,22 @@ async function maybeResetDaily(id) {
   );
 }
 
+/** A 24h unlock (follow / share / sponsor) lapses back to the free-time meter; permanent VIPs (unlock_until null) never lapse. */
+async function expireUnlock(id) {
+  if (!id) return;
+  await sql("update passes set unlocked_unlimited = false where id = $1 and label = $2 and unlocked_unlimited = true and unlock_until is not null and unlock_until < now()", [id, PUBLIC_LABEL]);
+}
+
 async function sessionFrom(req) {
-  await maybeResetDaily(await passIdFromCookie(req));
+  const pidC = await passIdFromCookie(req);
+  await expireUnlock(pidC);
+  await maybeResetDaily(pidC);
   const key = await cookieKey();
   const payload = unsign(readCookie(req, COOKIE), key);
   if (!payload) return { role: "none" };
   if (payload.r === "owner") return { role: "owner" };
   if (payload.r !== "pass" || !payload.id || !payload.d) return { role: "none" };
-  const rows = await sql("select id, status, levels_completed, device_secret, plays_used, max_plays, seconds_used, label, unlocked_unlimited, (coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours') as next_reset_at from passes where id = $1", [payload.id]);
+  const rows = await sql("select id, status, levels_completed, device_secret, plays_used, max_plays, seconds_used, label, unlocked_unlimited, followed, unlock_kind, unlock_until, (coalesce(plays_reset_at, claimed_at, created_at) + interval '24 hours') as next_reset_at from passes where id = $1", [payload.id]);
   const pass = rows[0];
   if (!pass || pass.device_secret !== payload.d) return { role: "none" };
   const plays = { playsUsed: Number(pass.plays_used), maxPlays: Number(pass.max_plays) };
@@ -149,6 +157,7 @@ async function sessionFrom(req) {
     plays.freeSeconds = freeSecs;
   }
   Object.assign(plays, extras);
+  if (timed) Object.assign(plays, { followed: pass.followed === true, everUnlocked: pass.followed === true || pass.unlock_kind != null || (pass.unlocked_unlimited === true && pass.unlock_until == null), ...(pass.unlock_until ? { unlockUntil: new Date(pass.unlock_until).toISOString() } : {}) });
   if (pass.label === PUBLIC_LABEL && !extras.unlimited && (plays.playsUsed > 0 || Number(pass.seconds_used) > 0) && pass.next_reset_at) plays.nextResetAt = new Date(pass.next_reset_at).toISOString();
   if (pass.status === "expired" || pass.levels_completed >= 10) {
     if (pass.status !== "expired") await sql("update passes set status = 'expired' where id = $1", [pass.id]);
@@ -215,7 +224,12 @@ async function xConfig() {
   return { xHandle: dbHandle || envHandle, xHandleSource: dbHandle ? "host" : envHandle ? "env" : "none", xPinnedPostUrl: pinned };
 }
 
+// 24h unlock window (a local test can shorten it; never set on Render)
+const UNLOCK_SECS = Number(process.env.PB_TEST_UNLOCK_SECONDS) > 0 && process.env.RENDER !== "true" ? Math.floor(Number(process.env.PB_TEST_UNLOCK_SECONDS)) : 86400;
+
 async function freeSeconds() {
+  const testSecs = Number(process.env.PB_TEST_FREE_SECONDS); // local tests only; never set on Render
+  if (testSecs > 0 && process.env.RENDER !== "true") return testSecs;
   const n = Number(await readSetting("public_drop_free_minutes"));
   return (n === 30 ? 30 : DEFAULT_FREE_MINUTES) * 60;
 }
@@ -350,26 +364,76 @@ async function handleApi(req, res, url) {
     return json(res, 200, { ok: true, status: "active", levelsCompleted: 0, playsUsed: Number(made[0].plays_used), maxPlays: Number(made[0].max_plays), ...(await followExtras({ label: PUBLIC_LABEL, unlocked_unlimited: false })) }, writeCookie(req, sign({ r: "pass", id, d: device }, key)));
   }
 
+  // TRAFFIC TOOLBOX: 24h unlock by SHARE (every later day) or SPONSOR CARD (first unlock only, non-X door). Trust-based.
+  if (req.method === "POST" && url.pathname === "/api/unlock") {
+    const pid = await passIdFromCookie(req);
+    if (!pid) return json(res, 401, { ok: false, reason: "no-pass" });
+    const kind = body.kind === "sponsor" ? "sponsor" : body.kind === "share" ? "share" : "";
+    if (!kind) return json(res, 400, { ok: false, reason: "kind" });
+    const rows = await sql("select label, status, unlocked_unlimited, followed, unlock_kind from passes where id = $1", [pid]);
+    const p = rows[0];
+    if (!p || p.label !== PUBLIC_LABEL) return json(res, 403, { ok: false, reason: "not-public-drop" });
+    if (p.status === "revoked") return json(res, 403, { ok: false, reason: "revoked" });
+    if (kind === "sponsor" && (p.followed || p.unlock_kind)) return json(res, 409, { ok: false, reason: "share-needed" });
+    await sql(
+      "update passes set unlocked_unlimited = true, unlocked_at = coalesce(unlocked_at, now()), unlock_until = now() + (" + UNLOCK_SECS + " * interval '1 second'), unlock_kind = $2, " +
+        "status = case when status = 'expired' and levels_completed < 10 then 'active' else status end where id = $1 and label = $3 and status <> 'revoked'",
+      [pid, kind, PUBLIC_LABEL]);
+    void record("unlock_" + kind, req, await cookieKey(), { passId: pid, note: String(body.src || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 24) || null });
+    return json(res, 200, { ok: true, unlimited: true });
+  }
+  // Source logging into the PRIVATE counter only (shown behind the owner PIN / stats token).
+  if (req.method === "POST" && url.pathname === "/api/event") {
+    const kinds = ["share", "extra_life", "install", "sms_return", "arrive", "install_tip", "text_link", "copy_link", "sponsor_view", "share_lock"];
+    const kind = String(body.kind || "");
+    if (!kinds.includes(kind)) return json(res, 400, { ok: false });
+    const pid = await passIdFromCookie(req);
+    const lv = Number(body.level);
+    void record(kind, req, await cookieKey(), { passId: pid || null, level: body.level != null && Number.isFinite(lv) ? Math.floor(lv) : null, note: String(body.src || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 24) || null });
+    return json(res, 200, { ok: true });
+  }
+  // DEVICE CARRY-OVER: Safari and the installed app have separate cookie jars, so the install tip hands the app a signed link code.
+  if (req.method === "GET" && url.pathname === "/api/device/link") {
+    const key = await cookieKey();
+    const p = unsign(readCookie(req, COOKIE), key);
+    if (p?.r !== "pass" || !p.id || !p.d) return json(res, 401, { ok: false });
+    return json(res, 200, { ok: true, code: sign({ r: "link", id: p.id, d: p.d }, key) });
+  }
+  if (req.method === "POST" && url.pathname === "/api/device/adopt") {
+    const key = await cookieKey();
+    const p = unsign(String(body.code || ""), key);
+    if (p?.r !== "link" || !p.id || !p.d) return json(res, 400, { ok: false, reason: "bad-code" });
+    const rows = await sql("select device_secret, status from passes where id = $1", [p.id]);
+    if (!rows[0] || rows[0].device_secret !== p.d || rows[0].status === "revoked") return json(res, 400, { ok: false, reason: "bad-code" });
+    const cur = unsign(readCookie(req, COOKIE), key);
+    if (cur?.r === "owner") return json(res, 200, { ok: true, owner: true });
+    if (cur?.r === "pass" && cur.id === p.id) return json(res, 200, { ok: true, same: true });
+    void record("adopt", req, key, { passId: p.id, note: String(body.src || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 24) || null });
+    return json(res, 200, { ok: true, adopted: true }, writeCookie(req, sign({ r: "pass", id: p.id, d: p.d }, key)));
+  }
+
   // FOLLOW · PLAY FREE: flips ONE public-drop pass to unlimited plays (idempotent). Private /p passes and the owner gate never match the label filter.
   if (req.method === "POST" && url.pathname === "/api/public-drop/unlock-follow") {
     const pid = await passIdFromCookie(req);
     if (!pid) return json(res, 401, { ok: false, reason: "no-pass" });
-    const rows = await sql("select id, status, levels_completed, label, unlocked_unlimited, device_secret from passes where id = $1", [pid]);
+    const rows = await sql("select id, status, levels_completed, label, unlocked_unlimited, device_secret, followed from passes where id = $1", [pid]);
     const p = rows[0];
     const payload = unsign(readCookie(req, COOKIE), await cookieKey());
     if (!p || p.device_secret !== payload?.d) return json(res, 401, { ok: false, reason: "no-pass" });
     if (p.label !== PUBLIC_LABEL) return json(res, 403, { ok: false, reason: "not-public-drop" });
     if (p.status === "revoked") return json(res, 403, { ok: false, reason: "revoked" });
+    if (p.followed === true && !p.unlocked_unlimited) return json(res, 409, { ok: false, reason: "share-needed" }); // later days need ONE share
     const cfg = await xConfig();
     if (cfg.xHandle === "") return json(res, 409, { ok: false, reason: "not-configured" });
     // a pass that was closed only because its free plays ran out is re-opened; a pass that finished all 5 levels stays finished
     await sql(
       `update passes set unlocked_unlimited = true, unlocked_at = coalesce(unlocked_at, now()),
+         unlock_until = now() + (${UNLOCK_SECS} * interval '1 second'), followed = true, unlock_kind = 'follow',
          status = case when status = 'expired' and levels_completed < 10 then 'active' else status end
        where id = $1 and label = $2 and status <> 'revoked'`,
       [pid, PUBLIC_LABEL],
     );
-    if (!p.unlocked_unlimited) void record("follow", req, await cookieKey(), { passId: pid });
+    if (!p.unlocked_unlimited) void record("follow", req, await cookieKey(), { passId: pid, note: String(body.src || "").slice(0, 24) || null });
     return json(res, 200, { ok: true, unlimited: true, xHandle: cfg.xHandle, xPinnedPostUrl: cfg.xPinnedPostUrl });
   }
 
@@ -695,6 +759,15 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     if (await handleShare(req, res, url, { dist, origin: publicOrigin(req), readBody })) return;
+    // PWA: the manifest carries a signed link code (?c=) so the installed app opens on the SAME pass/timer as the browser.
+    if (req.method === "GET" && url.pathname === "/manifest.webmanifest") {
+      const c = String(url.searchParams.get("c") || "");
+      const m = { name: "PERP BOY", short_name: "PERP BOY", id: "/play", start_url: "/play?src=app" + (/^[A-Za-z0-9._~-]{10,400}$/.test(c) ? "&claim=" + encodeURIComponent(c) : ""), scope: "/", display: "standalone", orientation: "portrait", background_color: "#07090f", theme_color: "#07090f",
+        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" }, { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" }, { src: "/icons/maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" }, { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }] };
+      res.writeHead(200, { "content-type": "application/manifest+json", "cache-control": "no-cache" });
+      res.end(JSON.stringify(m));
+      return;
+    }
     if (url.pathname.startsWith("/api/")) {
       await handleApi(req, res, url);
       return;

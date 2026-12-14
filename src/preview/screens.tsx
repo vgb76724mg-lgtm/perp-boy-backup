@@ -6,6 +6,9 @@ import { outOfPlaysTweetUrl, followUrl, followShareTweetUrl } from "../share";
 import { loadBest } from "../game/engine";
 import LegalFooter from "../ui/LegalFooter";
 import type { GateReason } from "./api";
+import type { ReactNode } from "react";
+import { adoptFromUrl, fromX } from "../traffic/traffic";
+import { NotOnXDoor, ShareLock } from "../traffic/Doors";
 
 const frame: CSSProperties = {
   minHeight: "100dvh",
@@ -68,7 +71,7 @@ const GOLD = "#ffd166";
 const GOLD_DEEP = "#ffb703";
 
 /** FOLLOW · PLAY FREE!! Noir Gold arcade marquee shown to public-drop players who spent their free plays. */
-function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked }: { handle: string; freeMinutes: number; nextResetAt?: string; onUnlocked: () => void }) {
+function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked, extra, xFirst = true }: { handle: string; freeMinutes: number; nextResetAt?: string; onUnlocked: () => void; extra?: ReactNode; xFirst?: boolean }) {
   const now = useNow(Boolean(nextResetAt));
   const [state, setState] = useState<"idle" | "verifying" | "done">("idle");
   const [fallback, setFallback] = useState(false);
@@ -127,22 +130,25 @@ function FollowOverlay({ handle, freeMinutes, nextResetAt, onUnlocked }: { handl
       <div className="follow-marquee" style={card}>
         {state === "done" ? (
           <>
-            <div data-testid="vip-unlocked" style={{ color: GOLD, fontWeight: 900, fontSize: 24, lineHeight: 1.25, letterSpacing: "0.05em" }}>🎉 VIP FOLLOWER UNLOCKED — UNLIMITED PLAY!</div>
-            <div style={{ color: "#e9d8a6", fontSize: 13 }}>Dropping you back in. Play as much as you like!</div>
+            <div data-testid="vip-unlocked" style={{ color: GOLD, fontWeight: 900, fontSize: 24, lineHeight: 1.25, letterSpacing: "0.05em" }}>🎉 FOLLOWER UNLOCKED — 24 HOURS FREE PLAY!</div>
+            <div style={{ color: "#e9d8a6", fontSize: 13 }}>Dropping you back in. Play as much as you like today!</div>
           </>
         ) : (
           <>
+            {!xFirst && state === "idle" && extra}
+            {!xFirst && state === "idle" && <div style={{ color: "#8a8068", fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", borderTop: "1px solid #3a3020", paddingTop: 10 }}>OR, ON X:</div>}
             <div className="follow-flash" data-testid="follow-headline" style={{ fontWeight: 900, fontSize: 24, lineHeight: 1.15, letterSpacing: "0.04em", whiteSpace: "nowrap" }}>FOLLOW · PLAY FREE!!</div>
-            <div data-testid="follow-subtext" style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>{freeMinutes} MIN FREE PLAY COMPLETE — FOLLOW / LIKE 👍 @{handle} ON X TO UNLOCK UNLIMITED FREE PLAY!</div>
+            <div data-testid="follow-subtext" style={{ color: "#e9d8a6", fontSize: 13, lineHeight: 1.5, fontWeight: 700 }}>{freeMinutes} MIN FREE PLAY COMPLETE — FOLLOW / LIKE 👍 @{handle} ON X TO UNLOCK 24 HOURS OF FREE PLAY!</div>
             {state === "idle" ? (
               <a data-testid="follow-button" data-beat={beat} href={followUrl(handle)} target="_blank" rel="noopener" onClick={onFollowClick} className={beat === "a" ? "follow-green-a" : "follow-green-b"} style={greenBtn}><span style={{ fontSize: "1.1em" }}>➡️</span><span style={{ whiteSpace: "nowrap" }}>{beat === "a" ? "FOLLOW TO PLAY" : "PLAY FREE!!"}</span><span style={{ fontSize: "1.1em" }}>⬅️</span></a>
             ) : (
               <>
                 <div data-testid="follow-verifying" style={{ color: GOLD, fontWeight: 800, fontSize: 14 }}>VERIFYING YOUR FOLLOW… COME BACK TO THIS TAB</div>
-                {fallback && <button data-testid="follow-fallback" onClick={() => void unlock()} className="follow-green-a" style={greenBtn}>I FOLLOWED — UNLOCK UNLIMITED NOW!</button>}
+                {fallback && <button data-testid="follow-fallback" onClick={() => void unlock()} className="follow-green-a" style={greenBtn}>I FOLLOWED — UNLOCK 24 HOURS NOW!</button>}
               </>
             )}
             {error && <div style={{ color: "#ff8a8a", fontSize: 12 }}>{error}</div>}
+            {xFirst && state === "idle" && extra}
             {nextResetAt && <div data-testid="reset-note" style={{ color: "#8a8068", fontSize: 10, letterSpacing: "0.04em", marginTop: 2, whiteSpace: "nowrap" }}>OR COME BACK IN {resetIn(nextResetAt, now)} FOR {freeMinutes} FRESH FREE MINUTES</div>}
           </>
         )}
@@ -159,6 +165,7 @@ export function PreviewApp() {
   const [freeTime, setFreeTime] = useState<{ used: number; total: number }>({ used: 0, total: 900 });
   const [follow, setFollow] = useState<{ handle: string; pinnedPostUrl: string; publicDrop: boolean }>({ handle: "", pinnedPostUrl: "", publicDrop: false });
   const [nextResetAt, setNextResetAt] = useState<string | undefined>(undefined);
+  const [everUnlocked, setEverUnlocked] = useState(false);
 
   useEffect(() => {
     let stop = false;
@@ -178,6 +185,8 @@ export function PreviewApp() {
           return;
         }
       }
+      await adoptFromUrl(); // ?claim= from the installed app / a texted link: same pass, same timer
+      if (stop) return;
       let session = await readSession();
       if (stop) return;
       const isDrop = window.location.pathname.replace(/\/$/, "") === "/play" || new URLSearchParams(window.location.search).get("drop") === "x";
@@ -185,6 +194,7 @@ export function PreviewApp() {
         const drop = await claimPublicDrop();
         if (stop) return;
         if (!drop.ok && drop.reason === "paused") { setReason("paused"); setReady(true); return; }
+        if (!drop.ok && (drop.reason === "network" || !navigator.onLine)) { setReason("offline" as GateReason); setReady(true); return; }
         if (!drop.ok) { setReason("busy"); setReady(true); return; }
         session = await readSession();
         if (stop) return;
@@ -199,6 +209,7 @@ export function PreviewApp() {
         setFreeTime({ used: session.secondsUsed ?? 0, total: session.freeSeconds ?? 900 });
         setFollow({ handle: session.xHandle ?? "", pinnedPostUrl: session.xPinnedPostUrl ?? "", publicDrop: session.publicDrop === true });
         setNextResetAt(session.nextResetAt);
+        setEverUnlocked(session.everUnlocked === true);
       } else setReason("locked");
       setReady(true);
     })();
@@ -207,13 +218,20 @@ export function PreviewApp() {
 
   if (!ready) return <GateCard title="PERP BOY" body="Checking your invite…" />;
   if (reason === "paused") return <GateCard title="PUBLIC X DROP PAUSED" body="Public X Drop paused — private invite pass required. Ask the creator on X for your private invite link." />;
+  if ((reason as string) === "offline") return <GateCard title="NO SIGNAL, PERP BOY" body="PERP BOY needs a connection to start a ride. Reconnect, then pull down or tap refresh." />;
   if (reason === "busy") return <GateCard title="PERP BOY IS BUSY" body="Too many plays were claimed from this connection just now. Give it a little while, then tap the link again." />;
   if (reason === "claimed") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview link is locked to the first phone that opened it. A forwarded link cannot be played." />;
   if (reason === "complete") return <GateCard title="PRIVATE PREVIEW COMPLETE — THANKS FOR TESTING PERP BOY!" body="This pass has finished its 10-level playthrough and will not start again." />;
   if (reason === "expired") return <GateCard title="THIS INVITE HAS EXPIRED" body="The link was not opened in time. Ask for a fresh pass." />;
   if (reason === "revoked") return <GateCard title="INVITE ALREADY CLAIMED / LOCKED" body="This private preview pass was closed by the host." />;
+  const unlocked24 = (): void => { setPlays((p) => ({ ...p, unlimited: true })); setEverUnlocked(true); setReason("play"); };
+  // TRAFFIC TOOLBOX share lock: first unlock = Follow (X arrivals first) or share/sponsor (everyone); every later 24h = ONE share.
+  if (reason === "outofplays" && follow.publicDrop && everUnlocked) {
+    return <ShareLock best={loadBest()} freeMinutes={Math.round(freeTime.total / 60)} onUnlocked={unlocked24} />;
+  }
   if (reason === "outofplays" && follow.publicDrop && follow.handle !== "") {
-    return <FollowOverlay handle={follow.handle} freeMinutes={Math.round(freeTime.total / 60)} nextResetAt={nextResetAt} onUnlocked={() => { setPlays((p) => ({ ...p, unlimited: true })); setReason("play"); }} />;
+    const x = fromX();
+    return <FollowOverlay handle={follow.handle} freeMinutes={Math.round(freeTime.total / 60)} nextResetAt={nextResetAt} onUnlocked={unlocked24} xFirst={x} extra={<NotOnXDoor prominent={!x} onUnlocked={unlocked24} />} />;
   }
   if (reason === "outofplays") return <OutOfPlays used={plays.max} max={plays.max} nextResetAt={nextResetAt} publicDrop={follow.publicDrop} />;
   if (reason === "locked") return <GateCard title="PRIVATE PREVIEW" body="This build is invite-only. Open the one-time link you were sent." />;
