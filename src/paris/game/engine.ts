@@ -2593,7 +2593,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
     ctx.fillStyle = "rgba(8,4,30,0.72)";
     ctx.fillRect(0, 0, W, H);
     txt(ctx, "PAUSED", W / 2, 170, "#ffd23f", 32, "center", "#e8202a");
-    txt(ctx, "PRESS P OR TAP RESUME", W / 2, 220, "#ffffff", 12, "center");
+    txt(ctx, (typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches || "ontouchstart" in window)) ? "TAP TO RESUME" : "PRESS P OR TAP RESUME", W / 2, 220, "#ffffff", 12, "center");
   }
   if (ph === "clear" || ph === "over") drawEnd(ctx, g, ph, high, t, spr, bv);
 }
@@ -3201,9 +3201,16 @@ export function frManSeen(g: Game, m: OldMan): void {
   else frVoice(g, t.vo[(g.manSeen - 1) % t.vo.length]);
   if (m.kind % FR_MEN.length === 0) trotterSay(g, "BONNET DE DOUCHE!", TROTTER.bonnet); // cheeky British lad heckles Mackerel as he passes
 }
+/** main cast = headline old men (Mackerel 0, Le Biro 1, Karen 3) + Tinfoil Guy. man2 (waiter) and every street hazard are extras. */
+export function isMainCast(o: object): boolean {
+  const k = (o as { kind?: number | string }).kind;
+  return typeof k === "number" ? k % 4 !== 2 : k === "tinfoil";
+}
 export function drawSay(ctx: CanvasRenderingContext2D, o: object, x: number, y: number, now: number): void {
   const s = SAY.get(o);
   if (!s || s.until < now) return;
+  /* speech bubbles + name tags are for the MAIN CAST only (Mackerel, Le Biro, Karen, Tinfoil). Extras still speak, but with no box. */
+  if (!isMainCast(o)) return;
   frBubble(ctx, s.text, x, y, s.col, s.k, s.ring);
 }
 
@@ -3850,6 +3857,7 @@ function popWord(ctx: CanvasRenderingContext2D, s: string, x: number, y: number,
   ctx.fillStyle = col; ctx.fillText(s, Math.round(x), Math.round(y));
 }
 function miniBubble(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, fg: string): void {
+  if (s !== "ITCH!") return; /* crowd / BBQ / reaction extras get no rectangular bubble; main cast (Itch) keeps hers */
   s = cap3(s);
   ctx.font = "bold 7px monospace";
   const w = Math.ceil(ctx.measureText(s).width) + 8;
@@ -3920,8 +3928,8 @@ function drawPatriotCrowd(ctx: CanvasRenderingContext2D, cam: number, x: number,
   argBubble(ctx, bx, by - 70, now);
 }
 function argBubble(ctx: CanvasRenderingContext2D, x: number, y: number, now: number): void {
-  if (!ARG || now > ARG.until) return;
-  frBubble(ctx, ARG.text, x, y, ARG.col, ARG.k, ARG.ring);
+  /* rabble extras get no rectangular bubble any more (main cast only) */
+  void ctx; void x; void y; void now;
 }
 function drawPythonRabbleN(ctx: CanvasRenderingContext2D, s: HTMLCanvasElement, bx: number, by: number, t: number, N: number, L: number): void {
   const step = Math.floor(t * 8);
@@ -4688,9 +4696,11 @@ export const WALK_T: Record<string, WalkT> = {
   hurried: { stride: 1.3,  lift: 1.35, bob: 1.2, sway: 0.6, lean: 5,    twist: 1.1, cyc: 1.0 },
 };
 const WALK_NAMES = Object.keys(WALK_T);
-const WALK_OF: Record<string, string> = { gendarme: "stroll", protestor: "stroll", blocsign: "stroll", lebiro: "brisk", karen: "brisk", baker: "shuffle", mackerel: "swagger", mime: "swagger", blocmega: "swagger", waiter: "hurried", tinfoil: "hurried" };
+const WALK_OF: Record<string, string> = { gendarme: "stroll", protestor: "stroll", blocsign: "stroll", lebiro: "brisk", karen: "brisk", baker: "shuffle", mackerel: "swagger", mime: "swagger", blocmega: "swagger", waiter: "hurried", tinfoil: "hurried", blader: "swagger", jogger: "hurried" };
+/* EXTRAS get a random walk style per person (stroll / brisk / shuffle / swagger / hurried) so no two move in step; the main cast keep their signature walk. */
+const WALK_MAIN = new Set<string>(["mackerel", "lebiro", "karen", "tinfoil"]);
 const WALK_RIG: Record<string, [number, number]> = { gendarme: [0.67, 0.524], protestor: [0.67, 0.356], waiter: [0.66, 0.351], mackerel: [0.67, 0.455], lebiro: [0.67, 0.432], mime: [0.62, 0.611], tinfoil: [0.65, 0.504], blocsign: [0.66, 0.628], blocmega: [0.66, 0.536] };
-interface WalkS { x: number; y: number; ph: number; w: number; fwd: number; tpl: WalkT; k: number; idle: number; }
+interface WalkS { x: number; y: number; ph: number; w: number; fwd: number; tpl: WalkT; k: number; idle: number; rp: number; tn: number; sw: number; }
 const WALK_ST: WeakMap<object, WalkS> = new WeakMap<object, WalkS>();
 const WALK_PARTS: Map<string, { torso: HTMLCanvasElement; legA: HTMLCanvasElement; legB: HTMLCanvasElement; hipPx: number; splitPx: number } | null> = new Map();
 export let WALK_ON = true;
@@ -4713,8 +4723,8 @@ function walkState(obj: object, c: string, wx: number, wy: number): WalkS {
   let s = WALK_ST.get(obj);
   if (!s) {
     const ov = (obj as { wt?: string }).wt;
-    const base = (ov && WALK_T[ov]) ? ov : (WALK_OF[c] || WALK_NAMES[Math.floor(Math.random() * WALK_NAMES.length)]);
-    s = { x: wx, y: wy, ph: Math.random(), w: 0, fwd: 1, tpl: WALK_T[base], k: 0.9 + Math.random() * 0.2, idle: Math.random() * 6 };
+    const base = (ov && WALK_T[ov]) ? ov : WALK_MAIN.has(c) ? (WALK_OF[c] || "stroll") : WALK_NAMES[Math.floor(Math.random() * WALK_NAMES.length)];
+    s = { x: wx, y: wy, ph: Math.random(), w: 0, fwd: 1, tpl: WALK_T[base], k: 0.85 + Math.random() * 0.3, idle: Math.random() * 6, rp: Math.random() * 6.283, tn: WALK_MAIN.has(c) ? 0.5 : 0.6 + Math.random() * 0.8, sw: 0.6 + Math.random() * 1.0 };
     WALK_ST.set(obj, s);
   }
   const dx = wx - s.x, dy = wy - s.y, d = Math.hypot(dx, dy);
@@ -4739,6 +4749,9 @@ export function drawCastWalk(ctx: CanvasRenderingContext2D, kind: string, bx: nu
   const arm = wk(WK_ARM, ph);
   const sway = (Math.sin(ph * Math.PI * 2) * T.sway * 1.6 * w) * Math.PI / 180;
   const lean = T.lean * w * Math.PI / 180, twist = arm * T.twist * 1.4 * w * Math.PI / 180;
+  /* random per-person body life: slow independent lean-sway + a small "glance" turn (squash only, never a flip, so travel-facing stays right) */
+  const rnd = (Math.sin(s.idle * 0.85 + s.rp) * 1.3 + Math.sin(s.idle * 0.37 + s.rp * 2.1) * 0.9) * s.tn * Math.PI / 180 + Math.sin(ph * Math.PI * 2 + s.rp) * s.sw * 0.5 * w * Math.PI / 180;
+  const glance = 1 - 0.09 * s.tn * (0.5 + 0.5 * Math.sin(s.idle * 0.6 + s.rp * 3));
   const parts = walkParts(c, k);
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -4746,7 +4759,7 @@ export function drawCastWalk(ctx: CanvasRenderingContext2D, kind: string, bx: nu
   if (flip) ctx.scale(-1, 1);
   const fwdL = (flip ? -s.fwd : s.fwd);
   if (!parts) { // no leg rig (skirt / prop at the feet): body bob + sway only
-    ctx.translate(0, bob); ctx.rotate(sway * 0.6 + lean * 0.5 * fwdL);
+    ctx.translate(0, bob); ctx.rotate(sway * 0.6 + lean * 0.5 * fwdL + rnd); ctx.scale(glance, 1);
     ctx.drawImage(k.cv, -k.w / 2, -k.h, k.w, k.h); ctx.restore(); return true;
   }
   const legLen = h - parts.hipPx, hipY = -h + parts.hipPx, x0 = -k.w / 2;
@@ -4763,7 +4776,7 @@ export function drawCastWalk(ctx: CanvasRenderingContext2D, kind: string, bx: nu
   leg(parts.legA, x0, ph);
   ctx.save();
   ctx.translate(0, hipY + bob);
-  ctx.rotate(sway + lean * fwdL + twist);
+  ctx.rotate(sway + lean * fwdL + twist + rnd); ctx.scale(glance, 1);
   ctx.drawImage(parts.torso, x0, -parts.hipPx, k.w, parts.torso.height / 2);
   ctx.restore();
   ctx.restore();

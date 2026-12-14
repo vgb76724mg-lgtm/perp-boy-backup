@@ -83,7 +83,7 @@ function landingHtml(origin, id, row) {
   const headline = editionHeadline(known ? Number(row.level) : 2, known ? Number(row.score) : 0, known && row.cleared);
   const title = known ? score + " pts on PERP BOY: " + (row.cleared ? "the full round, delivered!" : "Bo's pants: DOWN!") : "PERP BOY: Bo's pants: DOWN!";
   const desc = known ? "A rider scored " + score + " on Level " + level + " (" + place + "). Beat that. Free on your phone, no download." : "Deliver the news, dodge the protesters. Free on your phone, no download.";
-  const img = known && row.has_image ? origin + "/s/" + id + ".jpg" : origin + "/og-perp-boy.png";
+  const img = known && row.has_image ? origin + "/s/" + id + ".jpg?v=3" : origin + "/og-perp-boy.png?v=3";
   const lede = known ? "A rider scored <b>" + score + "</b> on Level " + level + " &middot; " + esc(place) + ". Can you beat it?" : "Deliver the news. Dodge the protesters. Can you beat the high score?";
   const url = origin + "/s/" + (ID_RE.test(id) ? id : "");
   const date = new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Europe/London" }).toUpperCase();
@@ -93,7 +93,7 @@ function landingHtml(origin, id, row) {
     '<meta property="og:type" content="website"><meta property="og:site_name" content="PERP BOY">' +
     '<meta property="og:title" content="' + esc(title) + '"><meta property="og:description" content="' + esc(desc) + '">' +
     '<meta property="og:url" content="' + esc(url) + '"><meta property="og:image" content="' + esc(img) + '">' +
-    '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="' + (known && row.has_image ? 628 : 630) + '">' +
+    '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="' + 628 + '">' +
     '<meta property="og:image:alt" content="The Daily Perp front page: ' + esc(title) + '">' +
     '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + esc(title) + '">' +
     '<meta name="twitter:description" content="' + esc(desc) + '"><meta name="twitter:image" content="' + esc(img) + '">' +

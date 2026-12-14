@@ -50,7 +50,7 @@ export default function InstallTip({ handle, onClose }: { handle: string; onClos
     </div>
   );
   return (
-    <div data-testid="install-tip" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} style={{ position: "fixed", inset: 0, zIndex: 75, background: "rgba(7,9,15,.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }}>
+    <div data-testid="install-tip" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, zIndex: 75, background: "rgba(7,9,15,.82)", display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }}>
       <div style={card}>
         <button aria-label="Close" data-testid="install-close" onClick={onClose} style={{ position: "absolute", right: 8, top: 6, background: "none", border: "none", color: "#8a8068", fontSize: 20, cursor: "pointer" }}>✕</button>
         <div style={{ color: "#ffd166", fontWeight: 900, fontSize: 20, letterSpacing: "0.04em" }}>📲 GET THE FREE INSTANT APP</div>

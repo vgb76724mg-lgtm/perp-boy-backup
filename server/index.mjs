@@ -16,7 +16,7 @@ const COOKIE = "perp_pass";
 const PUBLIC_LABEL = "Public X Drop";
 const DEFAULT_FREE_PLAYS = 5;
 const DEFAULT_FREE_MINUTES = 15;
-const DROP_PER_IP_PER_HOUR = Number(process.env.PB_TEST_DROP_PER_IP) > 0 && process.env.RENDER !== "true" ? Number(process.env.PB_TEST_DROP_PER_IP) : 5; // local tests may raise it; never set on Render
+const DROP_PER_IP_PER_HOUR = Number(process.env.PB_TEST_DROP_PER_IP) > 0 && process.env.RENDER !== "true" ? Number(process.env.PB_TEST_DROP_PER_IP) : 40; // local tests may raise it; never set on Render
 const DROP_GLOBAL_PER_HOUR = 1000;
 
 function ownerPin() {
@@ -727,6 +727,11 @@ async function serveIndex(req, res, file, canonicalPath = "/") {
 }
 
 async function serveStatic(req, res, url) {
+  if (url.pathname === "/robots.txt" && (req.method === "GET" || req.method === "HEAD")) {
+    res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" });
+    res.end(req.method === "HEAD" ? undefined : "User-agent: *\nAllow: /\n");
+    return;
+  }
   // Bare domain root (no private-invite ?pass=) goes to the public game instead of the "PRIVATE PREVIEW / invite-only" gate.
   if (url.pathname === "/" && !url.searchParams.has("pass") && url.searchParams.get("drop") !== "x" && (req.method === "GET" || req.method === "HEAD")) {
     res.writeHead(302, { location: "/play" + (url.search || ""), "cache-control": "no-store" });

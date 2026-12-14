@@ -27,7 +27,7 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
   const [tip, setTip] = useState(false);
   useEffect(() => { // install tip: only after a completed run, once per visit, until dismissed forever
     try { if (!installTipEligible() || sessionStorage.getItem("pb_tip_seen")) return; } catch { return; }
-    const t = window.setTimeout(() => { try { sessionStorage.setItem("pb_tip_seen", "1"); } catch { /* ignore */ } setTip(true); }, 1600);
+    const t = window.setTimeout(() => { try { sessionStorage.setItem("pb_tip_seen", "1"); } catch { /* ignore */ } setTip(true); }, (onExtraLife && !props.clear) ? 9000 : 1600); /* never cover SHARE FOR AN EXTRA LIFE on the first game over: tip waits 9s while that offer is up */
     return () => window.clearTimeout(t);
   }, []);
   const d: ShareData = useMemo(() => ({ score: props.score, level: props.level, papers: props.papers, total: props.total, clear: props.clear, place: props.place }), [props.score, props.level, props.papers, props.total, props.clear, props.place]);

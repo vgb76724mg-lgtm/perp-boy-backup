@@ -795,19 +795,19 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       ctx.fillStyle = "#111118"; ctx.fillRect(dxp - 6, by - 8 - hop, 1, 1); ctx.fillRect(dxp - 3, by - 2, 1, 2); ctx.fillRect(dxp + 3, by - 2, 1, 2);
       break;
     }
-    case "warden": drawSpriteAt(ctx, spr.warden, bx, by, h.dir < 0); if (h.on) bubble(ctx, "TICKET!", bx, by - 32, "#c01818"); break;
+    case "warden": drawSpriteAt(ctx, spr.warden, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
     case "youtuber": {
       drawSpriteAt(ctx, spr.youtuber, bx, by, false);
       line(ctx, [bx + 5, by - 14], [bx + 13, by - 30], "#3a3a44", 1);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 11, by - 34, 6, 5); ctx.fillStyle = Math.floor(h.t * 3) % 2 === 0 ? "#ff3a3a" : "#5ff0ff"; ctx.fillRect(bx + 12, by - 33, 2, 2);
-      bubble(ctx, "SUBSCRIBE!", bx, by - 38, "#e8202a");
+      /* extras: no speech bubble (main cast only) */
       break;
     }
     case "pubmate": {
       drawSpriteAt(ctx, spr.pubmate, bx, by, h.dir < 0);
       const px2 = bx + (h.dir < 0 ? -10 : 8);
       ctx.fillStyle = "#ffffff"; ctx.fillRect(px2, by - 20, 5, 2); ctx.fillStyle = "#e0a020"; ctx.fillRect(px2, by - 18, 5, 6);
-      bubble(ctx, "HIC!", bx, by - 32, "#c06a00");
+      /* extras: no speech bubble (main cast only) */
       break;
     }
     case "tracksuit": drawSpriteAt(ctx, spr.tracksuit, bx, by, h.dir < 0); break;
@@ -818,7 +818,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 5, by - 3, 2, 2); ctx.fillRect(bx + 11, by - 3, 2, 2);
       break;
     }
-    case "goth": drawSpriteAt(ctx, spr.goth, bx, by, h.dir < 0); bubble(ctx, "WHATEVER...", bx, by - 32, "#7a2aa8"); break;
+    case "goth": drawSpriteAt(ctx, spr.goth, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
     case "tinfoil": {
       drawSpriteAt(ctx, spr.tinfoil, bx, by, h.dir < 0);
       ctx.fillStyle = "#7a4a22"; ctx.fillRect(bx + 9, by - 40, 2, 26);
@@ -1045,7 +1045,7 @@ export function drawAntifa(ctx: CanvasRenderingContext2D, h: Hz, bx: number, by:
       ctx.strokeStyle = cols[i]; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(mx + 11, my, r, -0.9, 0.9); ctx.stroke();
     }
     const shout = Math.floor(h.t / 1.6) % 2 === 0;
-    bubble(ctx, shout ? "FASCIST!" : "WAKE UP!", bx + 8, by - 34, shout ? "#e8202a" : "#c01818");
+    /* extras: no speech bubble (main cast only) */
     return;
   }
   // antifaWall: 2-wide black-umbrella wall with a BLOCKED! banner (paper it for +150 and they scatter)
@@ -1063,7 +1063,7 @@ export function drawAntifa(ctx: CanvasRenderingContext2D, h: Hz, bx: number, by:
   } else {
     const k = clamp(1.4 - h.cd, 0, 1.4);
     if (k < 1.4) drawUmbrella(ctx, Math.round(bx - 10 - k * 40), Math.round(by - 40 - k * 60 + k * k * 18), 12, 7);
-    bubble(ctx, "OI!!", bx, by - 34, "#7a2aa8");
+    /* extras: no speech bubble (main cast only) */
   }
 }
 export function karenShoutCheck(g: Game, h: Hz, ahead: number, clip: number): void {
@@ -2525,7 +2525,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
     ctx.fillStyle = "rgba(8,4,30,0.72)";
     ctx.fillRect(0, 0, W, H);
     txt(ctx, "PAUSED", W / 2, 170, "#ffd23f", 32, "center", "#e8202a");
-    txt(ctx, "PRESS P OR TAP RESUME", W / 2, 220, "#ffffff", 12, "center");
+    txt(ctx, (typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches || "ontouchstart" in window)) ? "TAP TO RESUME" : "PRESS P OR TAP RESUME", W / 2, 220, "#ffffff", 12, "center");
   }
   if (ph === "clear" || ph === "over") drawEnd(ctx, g, ph, high, t, spr, bv);
 }
