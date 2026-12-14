@@ -285,6 +285,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const sfxRef = useRef<boolean>(settings.sfx);
   const musicPrefRef = useRef<boolean>(settings.music);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  /* r4: while the Raise controls slider is dragged, Settings collapses to just the slider row at the top and goes see-through, so the game + controls show underneath; full panel returns ~600 ms after release */
+  const [raisePeek, setRaisePeek] = useState<boolean>(false);
+  const raisePeekT = useRef<number>(0);
+  const peekStart = useCallback((): void => { window.clearTimeout(raisePeekT.current); setRaisePeek(true); }, []);
+  const peekEnd = useCallback((): void => { window.clearTimeout(raisePeekT.current); raisePeekT.current = window.setTimeout(() => setRaisePeek(false), 600); }, []);
+  useEffect(() => { if (!settingsOpen) { window.clearTimeout(raisePeekT.current); setRaisePeek(false); } }, [settingsOpen]);
   const settingsOpenRef = useRef<boolean>(false);
   const settingsPausedRef = useRef<boolean>(false);
   const [runDiff, setRunDiff] = useState<Difficulty>(settings.diff);
@@ -304,12 +310,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   useEffect(() => { titleUiRef.current = { sel, board: showBoard }; if (phaseRef.current === "start") { stageIdxRef.current = sel; gameRef.current = newRun(STAGES[sel]); setStageIdx(sel); } }, [sel, showBoard]);
   const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
   const [tilt, setTilt] = useState<number>(0);
-  // Ported from the Mk 1 layout-D fix (perp_boy_mk1_layout_fix 6774d71): "Raise controls" 0-10 mm (about 3.78 CSS px per mm), saved per device in localStorage
+  // Ported from the Mk 1 layout-D fix (perp_boy_mk1_layout_fix 6774d71): "Raise controls" 0-18 mm (about 3.78 CSS px per mm), saved per device in localStorage
   const [raiseMm, setRaiseMm] = useState<number>(0);
-  useEffect(() => { try { const v = Number(window.localStorage.getItem("pb_raise_mm_v1")); if (Number.isFinite(v)) setRaiseMm(Math.max(0, Math.min(10, v))); } catch { /* storage unavailable */ } }, []);
-  const changeRaise = useCallback((v: number): void => { const c = Math.max(0, Math.min(10, v)); setRaiseMm(c); try { window.localStorage.setItem("pb_raise_mm_v1", String(c)); } catch { /* storage unavailable */ } }, []);
+  useEffect(() => { try { const v = Number(window.localStorage.getItem("pb_raise_mm_v1")); if (Number.isFinite(v)) setRaiseMm(Math.max(0, Math.min(18, v))); } catch { /* storage unavailable */ } }, []);
+  const changeRaise = useCallback((v: number): void => { const c = Math.max(0, Math.min(18, v)); setRaiseMm(c); try { window.localStorage.setItem("pb_raise_mm_v1", String(c)); } catch { /* storage unavailable */ } }, []);
   const raisePx = Math.round(raiseMm * 3.78);
-  // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-10 mm; drag up = raise more.
+  // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-18 mm; drag up = raise more.
   const dockRowRef = useRef<HTMLDivElement | null>(null);
   const [stripH, setStripH] = useState<number>(200);
   const [plumbOn, setPlumbOn] = useState<boolean>(false);
@@ -1598,8 +1604,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         );
         return (
           <div data-testid="settings-modal" onPointerDown={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); }}
-            style={{ position: "fixed", inset: 0, zIndex: 70, background: "rgba(3,5,12,0.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 10, boxSizing: "border-box" }}>
-            <div style={{ width: "100%", maxWidth: 380, maxHeight: "94dvh", overflowY: "auto", boxSizing: "border-box", padding: "14px 14px 12px", borderRadius: 16, background: "linear-gradient(180deg, #161c33 0%, #0b0f1c 100%)", border: "2px solid #c78cff", boxShadow: "0 0 24px rgba(199,140,255,0.35), inset 0 0 18px rgba(199,140,255,0.08)", fontFamily: theme.font.family, color: "#f5f7fa" }}>
+            style={{ position: "fixed", inset: 0, zIndex: 70, background: raisePeek ? "rgba(3,5,12,0)" : "rgba(3,5,12,0.78)", display: "flex", alignItems: raisePeek ? "flex-start" : "center", justifyContent: "center", padding: 10, boxSizing: "border-box" }}>
+            <div style={{ width: "100%", maxWidth: 380, maxHeight: "94dvh", overflowY: "auto", boxSizing: "border-box", padding: "14px 14px 12px", borderRadius: 16, background: raisePeek ? "rgba(11,15,28,0.28)" : "linear-gradient(180deg, #161c33 0%, #0b0f1c 100%)", border: "2px solid #c78cff", boxShadow: "0 0 24px rgba(199,140,255,0.35), inset 0 0 18px rgba(199,140,255,0.08)", fontFamily: theme.font.family, color: "#f5f7fa" }}>
+              <div style={{ display: raisePeek ? "none" : undefined }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <div>
                   <div style={{ fontFamily: "Bungee, " + theme.font.family, fontSize: 20, color: "#c78cff", textShadow: "0 0 10px rgba(199,140,255,0.6)" }}>⚙ SETTINGS</div>
@@ -1608,12 +1615,14 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 <button data-testid="settings-close" aria-label="Close settings" onClick={closeSettings} style={{ ...noSelect, width: 36, height: 36, borderRadius: 999, border: "1.5px solid #4a5263", background: "#141824", color: "#f5f7fa", fontSize: 16, cursor: "pointer" }}>✕</button>
               </div>
 
-              <div style={sec}>RAISE CONTROLS</div>
+              </div>
+              <div style={raisePeek ? { ...sec, display: "none" } : sec}>RAISE CONTROLS</div>
               <div style={{ ...row, flexDirection: "column", alignItems: "stretch", gap: 6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 800 }}><span>Lift the control panel</span><span data-testid="raise-readout" style={{ color: "#ffd23f" }}>{raiseMm.toFixed(1)} mm</span></div>
-                <input data-testid="raise-slider" aria-label="Raise controls" type="range" min={0} max={10} step={0.5} value={raiseMm} onChange={(e: { target: { value: string } }): void => changeRaise(Number(e.target.value))} style={{ width: "100%", height: 30, accentColor: "#3ee07a", touchAction: "pan-x" }} />
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: "#8d93a3" }}><span>0-10 mm, saved on this phone. Or slide the right screen edge.</span><button style={{ ...small, minHeight: 30 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset</button></div>
+                <input data-testid="raise-slider" aria-label="Raise controls" type="range" min={0} max={18} step={0.5} value={raiseMm} onPointerDown={peekStart} onPointerUp={peekEnd} onPointerCancel={peekEnd} onChange={(e: { target: { value: string } }): void => changeRaise(Number(e.target.value))} style={{ width: "100%", height: 30, accentColor: "#3ee07a", touchAction: "pan-x" }} />
+                {raisePeek ? null : (<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 10, color: "#8d93a3" }}><span>0-18 mm, saved on this phone. Or slide the right screen edge.</span><button style={{ ...small, minHeight: 30 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset</button></div>)}
               </div>
+              <div style={{ display: raisePeek ? "none" : undefined }}>
 
               <div style={sec}>{DEV ? "QUICK TEST · JUMP TO LEVEL" : "LEVEL SELECT · UNLOCKED LEVELS"}</div>
               <div style={{ display: "flex", gap: 6 }}>
@@ -1678,6 +1687,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 {changed && <button data-testid="apply-restart" onClick={applyRestart} style={{ ...noSelect, flex: 1.3, minHeight: 46, borderRadius: 12, border: "none", background: DIFF_COLOR[settings.diff], color: "#0a0d14", fontFamily: theme.font.family, fontWeight: 900, fontSize: 14, letterSpacing: "0.04em", cursor: "pointer" }}>APPLY &amp; RESTART</button>}
                 <button data-testid="settings-done" onClick={closeSettings} style={{ ...noSelect, flex: 1, minHeight: 46, borderRadius: 12, border: changed ? "2px solid #f5f7fa" : "none", background: changed ? "transparent" : "#f5f7fa", color: changed ? "#f5f7fa" : "#111418", fontFamily: theme.font.family, fontWeight: 900, fontSize: 14, letterSpacing: "0.04em", cursor: "pointer" }}>{inRun ? "RESUME" : "DONE"}</button>
               </div>
+              </div>
             </div>
           </div>
         );
@@ -1712,7 +1722,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>▼ BRAKE</div><div style={{ flex: 1, color: "#e8ecf4" }}>Hold to slow down.</div></div>
             <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>▲ FAST</div><div style={{ flex: 1, color: "#e8ecf4" }}>Hold to speed up.</div></div>
             <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Throw</div><div style={{ flex: 1, color: "#e8ecf4" }}>Big yellow button: throw the paper.</div></div>
-            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Slide to raise</div><div style={{ flex: 1, color: "#e8ecf4" }}>Drag up or down on the right edge to raise the controls 0-10 mm. Also in ⚙ Settings.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Slide to raise</div><div style={{ flex: 1, color: "#e8ecf4" }}>Drag up or down on the right edge to raise the controls 0-18 mm. Also in ⚙ Settings.</div></div>
             <button data-testid="tips-close" onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); closeTips(); }} style={{ ...small, width: "100%", marginTop: 6, minHeight: 42, background: "#3ee07a", color: "#05230f", border: "none", fontSize: 14, letterSpacing: "0.06em" }}>GOT IT</button>
             <div style={{ textAlign: "center", fontSize: 10, opacity: 0.6, marginTop: 6 }}>Tap anywhere to close. The ? button brings this back.</div>
           </div>

@@ -284,11 +284,17 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   useEffect(() => { titleUiRef.current = { sel, board: showBoard }; if (phaseRef.current === "start") { stageIdxRef.current = sel; gameRef.current = newGame(STAGES[sel]); setStageIdx(sel); } }, [sel, showBoard]);
   const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
   const [tilt, setTilt] = useState<number>(0);
-  // PREVIEW (layout D): "Raise controls" 0-10 mm (about 3.78 CSS px per mm), saved per device in localStorage
+  // PREVIEW (layout D): "Raise controls" 0-18 mm (about 3.78 CSS px per mm), saved per device in localStorage
   const [raiseMm, setRaiseMm] = useState<number>(0);
   const [showSettings, setShowSettings] = useState<boolean>(false);
-  useEffect(() => { try { const v = Number(window.localStorage.getItem("pb_raise_mm_v1")); if (Number.isFinite(v)) setRaiseMm(Math.max(0, Math.min(10, v))); } catch { /* storage unavailable */ } }, []);
-  const changeRaise = useCallback((v: number): void => { const c = Math.max(0, Math.min(10, v)); setRaiseMm(c); try { window.localStorage.setItem("pb_raise_mm_v1", String(c)); } catch { /* storage unavailable */ } }, []);
+  /* r4: while the Raise controls slider is dragged, Settings collapses to just the slider row at the top and goes see-through, so the game + controls show underneath; full panel returns ~600 ms after release */
+  const [raisePeek, setRaisePeek] = useState<boolean>(false);
+  const raisePeekT = useRef<number>(0);
+  const peekStart = useCallback((): void => { window.clearTimeout(raisePeekT.current); setRaisePeek(true); }, []);
+  const peekEnd = useCallback((): void => { window.clearTimeout(raisePeekT.current); raisePeekT.current = window.setTimeout(() => setRaisePeek(false), 600); }, []);
+  useEffect(() => { if (!showSettings) { window.clearTimeout(raisePeekT.current); setRaisePeek(false); } }, [showSettings]);
+  useEffect(() => { try { const v = Number(window.localStorage.getItem("pb_raise_mm_v1")); if (Number.isFinite(v)) setRaiseMm(Math.max(0, Math.min(18, v))); } catch { /* storage unavailable */ } }, []);
+  const changeRaise = useCallback((v: number): void => { const c = Math.max(0, Math.min(18, v)); setRaiseMm(c); try { window.localStorage.setItem("pb_raise_mm_v1", String(c)); } catch { /* storage unavailable */ } }, []);
   const raisePx = LAYOUT === "D" ? Math.round(raiseMm * 3.78) : 0;
   // PREVIEW layout D: "COMING SOON: PERP BOY - PARIS PANIC" house-ad card, shown once per visit in the between-level slot after Level 2
   const [promoOn, setPromoOn] = useState<boolean>(false);
@@ -300,7 +306,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     if (LAYOUT !== "D") return;
     try { if (new URLSearchParams(window.location.search).get("promo") === "1") { promoShownRef.current = true; setPromoOn(true); } } catch { /* ignore */ }
   }, []);
-  // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-10 mm; drag up = raise more.
+  // Plumb-line strip: invisible 14px touch strip on the right edge. A vertical drag (after 8px) adjusts the raise 0-18 mm; drag up = raise more.
   const dockRowRef = useRef<HTMLDivElement | null>(null);
   const [stripH, setStripH] = useState<number>(200);
   const [plumbOn, setPlumbOn] = useState<boolean>(false);
@@ -1500,26 +1506,31 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>▼ BRAKE</div><div style={{ flex: 1, color: "#e8ecf4" }}>Hold to slow down.</div></div>
             <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>▲ FAST</div><div style={{ flex: 1, color: "#e8ecf4" }}>Hold to speed up.</div></div>
             <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Throw</div><div style={{ flex: 1, color: "#e8ecf4" }}>Big yellow button: throw the paper.</div></div>
-            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Slide to raise</div><div style={{ flex: 1, color: "#e8ecf4" }}>Drag up or down on the right edge to raise the controls 0-10 mm. Also in ⚙ Settings.</div></div>
+            <div style={{ display: "flex", gap: 8, marginBottom: 5, lineHeight: 1.25 }}><div style={{ flex: "0 0 92px", fontWeight: 800, color: "#ffd23f" }}>Slide to raise</div><div style={{ flex: 1, color: "#e8ecf4" }}>Drag up or down on the right edge to raise the controls 0-18 mm. Also in ⚙ Settings.</div></div>
             <button data-testid="tips-close" onClick={(e: { stopPropagation: () => void }): void => { e.stopPropagation(); closeTips(); }} style={{ ...small, width: "100%", marginTop: 6, minHeight: 42, background: "#3ee07a", color: "#05230f", border: "none", fontSize: 14, letterSpacing: "0.06em" }}>GOT IT</button>
             <div style={{ textAlign: "center", fontSize: 10, opacity: 0.6, marginTop: 6 }}>Tap anywhere to close. The ? button brings this back.</div>
           </div>
         </div>
       )}
       {LAYOUT === "D" && showSettings && (
-        <div data-testid="settings-panel" style={{ maxHeight: "calc(100dvh - 190px)", overflowY: "auto", position: "fixed", left: "50%", top: 74, transform: "translateX(-50%)", width: "min(92vw, 360px)", boxSizing: "border-box", background: "rgba(10,16,32,0.94)", border: "2px solid #ffd23f", borderRadius: 12, padding: "10px 14px 12px", zIndex: 50, color: "#f5f7fa", fontFamily: theme.font.family, boxShadow: "0 6px 20px rgba(0,0,0,0.6)" }}>
+        <div data-testid="settings-panel" style={{ maxHeight: "calc(100dvh - 190px)", overflowY: "auto", position: "fixed", left: "50%", top: raisePeek ? 8 : 74, transform: "translateX(-50%)", width: "min(92vw, 360px)", boxSizing: "border-box", background: raisePeek ? "rgba(10,16,32,0.28)" : "rgba(10,16,32,0.94)", border: "2px solid #ffd23f", borderRadius: 12, padding: "10px 14px 12px", zIndex: 50, color: "#f5f7fa", fontFamily: theme.font.family, boxShadow: "0 6px 20px rgba(0,0,0,0.6)" }}>
+          <div style={{ display: raisePeek ? "none" : undefined }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
             <div style={{ fontWeight: 800, fontSize: 13, letterSpacing: "0.06em", color: "#ffd23f" }}>SETTINGS</div>
             <div data-testid="raise-readout" style={{ fontWeight: 800, fontSize: 13 }}>Raise controls: {raiseMm.toFixed(1)} mm</div>
           </div>
-          <input data-testid="raise-slider" aria-label="Raise controls" type="range" min={0} max={10} step={0.5} value={raiseMm} onChange={(e: { target: { value: string } }): void => changeRaise(Number(e.target.value))} style={{ width: "100%", height: 32, accentColor: "#3ee07a", touchAction: "pan-x" }} />
+          </div>
+          {raisePeek && <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 4, color: "#ffd23f" }}>Raise controls: {raiseMm.toFixed(1)} mm</div>}
+          <input data-testid="raise-slider" aria-label="Raise controls" type="range" min={0} max={18} step={0.5} value={raiseMm} onPointerDown={peekStart} onPointerUp={peekEnd} onPointerCancel={peekEnd} onChange={(e: { target: { value: string } }): void => changeRaise(Number(e.target.value))} style={{ width: "100%", height: 32, accentColor: "#3ee07a", touchAction: "pan-x" }} />
+          <div style={{ display: raisePeek ? "none" : undefined }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
             <button style={{ ...small, minHeight: 38 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset (0)</button>
-            <div style={{ fontSize: 10, opacity: 0.7, textAlign: "center", padding: "0 6px" }}>0-10 mm, saved on this phone</div>
+            <div style={{ fontSize: 10, opacity: 0.7, textAlign: "center", padding: "0 6px" }}>0-18 mm, saved on this phone</div>
             <button style={{ ...small, minHeight: 38, background: "#3ee07a", color: "#05230f", border: "none" }} onClick={() => { setShowSettings(false); blurActive(); }}>Done</button>
           </div>
           <VoiceChatterSetting />
           <OwnerVoiceTuning level={stageIdx + 1} accent="#ffd23f" />
+          </div>
         </div>
       )}
       {LAYOUT === "D" && promoOn && (
