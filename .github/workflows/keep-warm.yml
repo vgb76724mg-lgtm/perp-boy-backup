@@ -1,0 +1,28 @@
+```yaml
+name: Keep warm (Render)
+
+# Pings a lightweight API endpoint every 10 minutes so the free Render service
+# does not spin down. /api/session returns 200 without recording any page view,
+# game start, unique player or pass claim, so the private play counter is untouched.
+# Manual run: Actions -> Keep warm (Render) -> Run workflow.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-warm
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /api/session
+        run: curl --max-time 60 -fsS -A "KeepWarmBot/1.0" https://perp-boy-backup.onrender.com/api/session > /dev/null && echo "warm: HTTP 200"
+```
