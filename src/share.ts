@@ -14,7 +14,8 @@ export function followShareTweetUrl(handle: string, pinnedPostUrl: string, best:
   const link = pinnedPostUrl || "https://perp-boy-backup.onrender.com/play";
   const pts = Math.max(0, Math.floor(best));
   const score = pts > 0 ? "I scored " + pts.toLocaleString("en-US") + " pts on PERP BOY" : "Playing PERP BOY";
-  const text = score + " 🐸🚲📰 @" + handle + " — can you beat it? " + link;
+  void handle; // the follow ask lives in-game only, never in share captions
+  const text = score + " 🐸🚲📰 Can you beat it? " + link;
   return "https://x.com/intent/tweet?text=" + encodeURIComponent(text);
 }
 

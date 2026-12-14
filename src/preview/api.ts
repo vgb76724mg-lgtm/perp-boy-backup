@@ -15,6 +15,9 @@ export interface SessionState {
   nextResetAt?: string;
   secondsUsed?: number;
   freeSeconds?: number;
+  followed?: boolean;
+  everUnlocked?: boolean;
+  unlockUntil?: string;
 }
 
 export interface TickResult {

@@ -9,6 +9,8 @@ import { GameAudio } from "../audio/GameAudio";
 import { VoiceDirector } from "../audio/director";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX } from "../audio/catalog";
 import LegalFooter from "./LegalFooter";
+import { SponsorCard } from "../traffic/Doors";
+import DailyPerpEnd from "../shareC/DailyPerpEnd";
 import {
   BGM_FULL_LEVEL,
   BGM_GAIN,
@@ -683,6 +685,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     if (el && typeof el.blur === "function") el.blur();
   };
   const startGameNow = useCallback((idx?: number, continued?: boolean): void => {
+    if (!continued) extraUsedRef.current = false; // TRAFFIC: one "share for an extra life" per game
     const li = clamp(Math.floor(typeof idx === "number" ? idx : stageIdxRef.current), 0, STAGES.length - 1);
     stageIdxRef.current = li; setStageIdx(li); setSel(li);
     restartArmRef.current = 0; setRestartArmed(false); setShowBoard(false);
@@ -727,8 +730,25 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     startGame(ph === "start" ? titleUiRef.current.sel : stageIdxRef.current);
   }, [startGame]);
   // end screens: Level Clear -> next level (Level 5 -> title), Game Over -> same level again (700 ms debounce so the scoreboard is never skipped)
+  // TRAFFIC TOOLBOX: "share for an extra life" (once per game) + sponsor card between levels (L3 onward only)
+  const extraUsedRef = useRef<boolean>(false);
+  const sponsorSeenRef = useRef<Set<number>>(new Set());
+  const sponsorOnRef = useRef<boolean>(false);
+  const [sponsorOn, setSponsorOn] = useState<boolean>(false);
+  const continueRun = useCallback((): void => {
+    if (phaseRef.current !== "over" || extraUsedRef.current) return;
+    extraUsedRef.current = true;
+    const g = gameRef.current;
+    g.lives = 1; g.crashT = 0; g.invuln = 2.6; g.speed = 0;
+    resetInput(); setSavedRun(-1); setPhase("playing");
+  }, [resetInput, setPhase]);
   const advance = useCallback((): void => {
     const ph = phaseRef.current;
+    if (sponsorOnRef.current) return;
+    if (ph === "clear" && stageIdxRef.current >= 2 && stageIdxRef.current < STAGES.length - 1 && !sponsorSeenRef.current.has(stageIdxRef.current)) {
+      if (performance.now() - endAtRef.current < 700) return;
+      sponsorSeenRef.current.add(stageIdxRef.current); sponsorOnRef.current = true; setSponsorOn(true); return;
+    }
     if (promoOnRef.current) return; // house-ad card is showing: ignore NEXT / key advances until it is dismissed
     if (LAYOUT === "D" && ph === "clear" && stageIdxRef.current === 1 && !promoShownRef.current) {
       if (performance.now() - endAtRef.current < 700) return;
@@ -1478,6 +1498,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           </div>
         </div>
       )}
+      {(phase === "over" || (phase === "clear" && stageIdx >= STAGES.length - 1 && !onWorldComplete)) && (
+        <DailyPerpEnd score={Math.floor(gameRef.current.score)} level={gameRef.current.stage.id} papers={gameRef.current.deliveries} total={gameRef.current.subs}
+          clear={phase === "clear"} place={STAGES[stageIdx].name.toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())}
+          followHandle={follow?.handle} onPlayAgain={() => { advance(); blurActive(); }} onScoreboard={() => blurActive()} onExtraLife={phase === "over" && !extraUsedRef.current ? continueRun : undefined} />
+      )}
+      {sponsorOn && <SponsorCard seconds={5} onDone={() => { sponsorOnRef.current = false; setSponsorOn(false); advance(); blurActive(); }} />}
       <LegalFooter />
     </div>
   );
