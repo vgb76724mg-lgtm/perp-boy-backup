@@ -101,6 +101,25 @@ export function setBoChatter(lvl: number, v: number | null): void {
 }
 export function boChatterCustom(): boolean { return boDial.some((v) => v !== null); }
 export function boCooldownS(w: World, lvl: number): number { const a = w === "mk1" ? BO_LINE_COOLDOWN_S.mk1 : BO_LINE_COOLDOWN_S.paris; const i = w === "mk1" ? lvl - 1 : lvl - 6; const dv = boDial[w === "mk1" ? Math.max(0, Math.min(4, i)) : 5 + Math.max(0, Math.min(4, i))]; return dv ?? a[Math.max(0, Math.min(a.length - 1, i))]; }
+/* FASCIST chant thinning (Gavin 14 Dec 23:42: "Start to Thin the 'Fascist' lap after the start of lvl 2").
+   Main game only. L1 unchanged. From L2 the Karen / Leftie "FASCIST!" requests are kept less and less often, level by level,
+   and the gaps are filled by the crowd loops layer (audio/crowdLoops.ts). Owner dial "Fascist chant thinning" 0..100 % (default 100 = the full curve below;
+   0 = no thinning). Audio only: the Karens still appear and shout their bubbles exactly as before. */
+export const FASCIST_KEEP: number[] = [1, 0.75, 0.55, 0.4, 0.3]; // main L1..L5 chance a FASCIST! request is kept at full thinning
+const FASCIST_THIN_KEY = "pb_owner_fascist_thin_v1";
+let fascistThin = 100;
+try { const raw = window.localStorage.getItem(FASCIST_THIN_KEY); if (raw !== null && Number.isFinite(Number(raw))) fascistThin = Math.min(100, Math.max(0, Number(raw))); } catch { /* storage unavailable */ }
+export function fascistThinPct(): number { return fascistThin; }
+export function setFascistThinPct(v: number): void { fascistThin = Math.min(100, Math.max(0, Math.round(v))); try { window.localStorage.setItem(FASCIST_THIN_KEY, String(fascistThin)); } catch { /* ignore */ } }
+export function fascistKeep(w: World, lvl: number): number {
+  if (w !== "mk1" || lvl < 2) return 1;
+  const k = FASCIST_KEEP[Math.max(0, Math.min(4, lvl - 1))];
+  return 1 - (fascistThin / 100) * (1 - k);
+}
+/* BO CADENCE (fix 14 Dec: Gavin "Not heard Bo at all"): on the hook levels a Bo line is REQUESTED every Bo-chatter gap (default 15 s on L1-L3)
+   through the normal voice queue, so Bo is heard even where his fellas stand far apart (L2 has one, near the end). Same shuffle bag, same one-at-a-time rules. */
+export const BO_CADENCE_LEVELS: Record<World, number[]> = { mk1: [1, 2, 3], paris: [6] };
+
 export const isBo = (ch: string): boolean => ch === "bo" || ch === "oldbo";
 /* Mk 1 Old Bo: 6 agreed statements, clip n and n+6 are the same statement in two takes. */
 const OLDBO_STATEMENTS = [0, 1, 2, 3, 4, 5];
@@ -169,7 +188,7 @@ export class VoiceDirector {
   level(lvl: number, len: number): void {
     this.lvl = lvl; this.len = Math.max(400, len); this.bigUsed = 0; this.lastBigPy = -1e9; this.heard.clear();
     this.pending = []; this.ovPlan = null; this.prevLives = -1; this.prevDel = -1; this.started = false; this.passed = new WeakSet<object>();
-    this.mk = levelMarkers(lvl); this.mkFired.clear(); this.mkHz.clear(); this.starts = []; stopMarkerLoop();
+    this.lvlStartAt = -1; this.mk = levelMarkers(lvl); this.mkFired.clear(); this.mkHz.clear(); this.starts = []; stopMarkerLoop();
   }
   /** owner per-level gap x player chatter multiplier, read live so a Settings change applies straight away */
   get lvlGap(): number { const gi = w2i(this.w, this.lvl); return levelGap(this.w === "mk1" ? gi + 1 : gi + 6) * chatterMul(); }
@@ -182,6 +201,9 @@ export class VoiceDirector {
     const ch = o.ch || (o.clip !== undefined ? this.byClip.get(o.clip) : undefined);
     if (!ch) return;
     const d = this.cast[ch]; if (!d) return;
+    if (ch === "karen" && fascistKeep(this.w, this.lvl) < 1 && Math.random() >= fascistKeep(this.w, this.lvl)) {
+      const w = window as unknown as { __pbFascistThinned?: number }; w.__pbFascistThinned = (w.__pbFascistThinned || 0) + 1; return;
+    }
     if (isBo(ch) && o.now - (this.lastAt.get(ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000) {
       const w = window as unknown as { __pbBoSkipped?: number }; w.__pbBoSkipped = (w.__pbBoSkipped || 0) + 1; return; // Bo cooldown: skip silently
     }
@@ -310,6 +332,20 @@ export class VoiceDirector {
   quiet(now: number): boolean { return !this.busy && this.pending.length === 0 && (now - this.lastEnd) / 1000 >= DIRECTOR.BREATH_S; }
   clear(): void { this.pending = []; }
 
+  lvlStartAt = -1;
+  /** Bo cadence: on the hook levels, if Bo has not started a line for one Bo-chatter gap, ask the queue for his next line (cue only, no visual change). */
+  boCadence(now: number): void {
+    if (!BO_CADENCE_LEVELS[this.w].includes(this.lvl)) return;
+    if (this.lvlStartAt < 0) { this.lvlStartAt = now; return; }
+    const ch = this.w === "mk1" ? "oldbo" : "bo";
+    const gap = boCooldownS(this.w, this.lvl) * 1000;
+    const last = this.lastAt.get(ch) ?? this.lvlStartAt;
+    if (now - last < gap + 1500) return;
+    if (this.pending.some((p: VReq) => p.ch === ch)) return;
+    const clips = this.cast[ch].clips;
+    this.request({ ch, clip: clips[0], trig: "filler", now });
+    const w = window as unknown as { __pbBoCadence?: number }; w.__pbBoCadence = (w.__pbBoCadence || 0) + 1;
+  }
   /** hidden trigger markers: pass = rides past a bound sprite (replaces the old near-miss trigger), point = fixed spot, sfx / loop = sound hooks. Each fires once per pass. */
   runMarkers(g: GLike, now: number): void {
     const recent = (): number => { const cut = now - 60000; while (this.starts.length && this.starts[0] < cut) this.starts.shift(); return this.starts.length; };
@@ -377,6 +413,7 @@ export class VoiceDirector {
     this.prevLives = g.lives;
     if (this.prevDel >= 0 && g.deliveries > this.prevDel) { const ch = near(80); if (ch && this.pools[ch] && ch !== "rabble") this.request({ ch, clip: this.pools[ch][0], trig: "paper", now }); }
     this.prevDel = g.deliveries;
+    this.boCadence(now);
     this.runMarkers(g, now);
   }
 }

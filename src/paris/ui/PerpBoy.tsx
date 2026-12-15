@@ -13,6 +13,8 @@ import { AHEAD as MARKER_AHEAD } from "../game/types";
 import { VoiceDirector, parisTrig as dirTrig } from "../../audio/director";
 import { voiceGainMul, musicDuckGain, sfxDipGain } from "../../audio/voiceTune";
 import VoiceChatterSetting from "../../audio/VoiceChatterSetting";
+import { CrowdLoopsLayer } from "../../audio/crowdLoops";
+import { loopsGain } from "../../audio/loopsLevel";
 import OwnerVoiceTuning from "../../audio/OwnerVoiceTuning";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX, SMELL_FISH_INDEX, MACKEREL_SHOUT_INDEXES, SMELL_FISH_DELAY_MS, SMELL_FISH_COOLDOWN_MS, PARIS_VO_SPACING_MS } from "../audio/catalog";
 /** Public build: the title is a clean arcade start (L1 -> L5 -> Bonus -> Victory). ?dev=1 brings back the quick-test level buttons + Bonus test. */
@@ -559,6 +561,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           const outTrim = ac.createGain(); outTrim.gain.setValueAtTime(MIX_OUT_TRIM, ac.currentTime); lim.connect(outTrim); outTrim.connect(ac.destination);
           // third sound layer: own lane into the same limiter; reads state only, never touches voices / stinger / SFX
           try { fillerRef.current = new FillerLayer(ac, lim, { level: () => stageIdxRef.current + 6, playing: () => phaseRef.current === "playing", soundOn: () => soundRef.current, voiceOn: () => voiceActiveRef.current || voice2ActiveRef.current, stingerOn: () => stingerActiveRef.current, requestSpare: (ch: string, clip: number) => { directorRef.current.request({ ch, clip, trig: "filler", now: performance.now() }); } }); } catch { /* filler unavailable */ }
+          try { new CrowdLoopsLayer(ac, lim, { level: () => stageIdxRef.current + 6, playing: () => phaseRef.current === "playing", soundOn: () => soundRef.current, voiceOn: () => voiceActiveRef.current || voice2ActiveRef.current }, true); } catch { /* crowd loops unavailable */ }
           const duck = ac.createGain();
           duck.gain.setValueAtTime(1, ac.currentTime);
           duck.connect(lim);
@@ -1130,7 +1133,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         if (mode !== "menu" && mode !== "synth" && inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } } // each run's level track starts from the top
         if (inEl && inEl.paused) ensurePlaying(inEl);
         if (mode === "synth") { synthOn = true; step = 0; next = ac.currentTime + 0.05; }
-        fadeTo(inG, mode === "synth" ? SYNTH_FADER : mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN, mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
+        fadeTo(inG, mode === "synth" ? SYNTH_FADER * loopsGain("bluegrass", false) : (mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN) * (mode === "menu" || mode === "intro" ? 1 : loopsGain(mode, true)), mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
       }
       // Level 5 (Chaos Street) only: the 12/21 instrumental fader follows the ride progress (whisper -> agreed volume). Levels 1-4 never enter this branch.
       if (mode === "musketeer" && !pendingIn && isRide && inG && gameRef.current.stage.id === 5 && nowMs >= inAt + 300) {
@@ -1139,7 +1142,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           l5Game = g5;
           if (inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } }
         }
-        const goal = BGM_GAIN * l5BgmFactor(g5.py, g5.length);
+        const goal = BGM_GAIN * l5BgmFactor(g5.py, g5.length) * loopsGain("musketeer", true);
         const cur = inG.gain.value;
         if (Math.abs(goal - cur) > 0.0004) {
           const nowT = ac.currentTime;

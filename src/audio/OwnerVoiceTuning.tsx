@@ -6,6 +6,8 @@ import { onSafeModeChange, safeModeOn, setSafeMode, promoOn, setPromoOn } from "
 import type { PromoKey } from "../safeMode";
 import { gimpDanceFreq, setGimpDanceFreq } from "../npcs/gimpTester"; // PREVIEW gimp dance dial
 import { BO_CHATTER_MAX, BO_CHATTER_MIN, boChatterCustom, boChatterS, boDefaultS, onBoChatterChange, setBoChatter } from "./director";
+import { LOOPS_DIAL_MAX, LOOPS_DIAL_MIN, loopsLevelDb, setLoopsLevelDb } from "./loopsLevel";
+import { fascistThinPct, setFascistThinPct } from "./director";
 import { BAKED_TUNING, TUNING, exportTuningJson, hasOwnerOverride, onTuningChange, resetOwnerTuning, saveOwnerTuning } from "./voiceTune";
 
 /* Hidden owner voice tuning inside the game's Settings. Shown only after the existing Owner PIN check
@@ -74,6 +76,8 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
           {all && <div style={{ fontSize: 9, opacity: 0.7, marginBottom: 6 }}>All: {d.gaps.map((g, i) => "L" + (i + 1) + " " + g).join(" · ")}</div>}
           {slider("owner-bo-chatter", (all ? "Bo chatter: min gap between Bo lines, all levels" : "Bo chatter: min gap between Bo lines, Level " + level) + (boChatterCustom() ? " (custom)" : ""), boChatterS(level), BO_CHATTER_MIN, BO_CHATTER_MAX, 1, " s", (v) => setBoChatter(all ? 0 : level, v))}
           <div style={{ fontSize: 9, opacity: 0.7, marginBottom: 6 }}>Default {boDefaultS(level)} s on this level (hook + final levels 15 s, middle levels 45 s). Bo lines still play in full and rotate. <button type="button" data-testid="owner-bo-chatter-reset" onClick={() => setBoChatter(all ? 0 : level, null)} style={{ ...small, minHeight: 22, fontSize: 9 }}>Bo default</button></div>
+          {slider("owner-loops-level", "Loops level (0 = all music loops matched to L2 minus 20%)", loopsLevelDb(), LOOPS_DIAL_MIN, LOOPS_DIAL_MAX, 0.5, " dB", (v) => { setLoopsLevelDb(v); bump((n: number) => n + 1); })}
+          {slider("owner-fascist-thin", "Fascist chant thinning (main L2 onwards; 0 = off)", fascistThinPct(), 0, 100, 5, " %", (v) => { setFascistThinPct(v); bump((n: number) => n + 1); })}
           {slider("owner-overlap", "Comic overlap chance (max 0.125)", d.overlapChance, 0, 0.125, 0.005, "", (v) => commit({ ...d, overlapChance: v }))}
           {slider("owner-voice", "Voice gain", d.voiceGainDb, -6, 6, 0.5, " dB", (v) => commit({ ...d, voiceGainDb: v }))}
           {slider("owner-duck", "Music duck under voices", d.musicDuckDb, -20, 0, 0.5, " dB", (v) => commit({ ...d, musicDuckDb: v }))}
