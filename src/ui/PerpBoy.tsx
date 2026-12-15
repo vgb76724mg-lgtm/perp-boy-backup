@@ -241,6 +241,23 @@ function flashStyle(spot: FlashHint["spot"], top: number | null): CSSProperties 
   if (spot === "edge") return { ...base, right: 18, top: "46%" };
   return { ...base, left: "50%", transform: "translateX(-50%)", top: top ?? -200 };
 }
+/* desktop key hint (isolated): first-time 2 s flash on computers with a fine pointer and no touch only; phones/tablets never see it. */
+const KEYS_HINT: FlashHint = { id: "desktop_keys", text: "Arrow keys move \u00b7 Space throws", spot: "gap" };
+function isDesktopNoTouch(): boolean { try { return !!window.matchMedia && window.matchMedia("(pointer: fine)").matches && !window.matchMedia("(pointer: coarse)").matches && !("ontouchstart" in window) && (navigator.maxTouchPoints || 0) === 0; } catch { return false; } }
+/* desktop key hint drawing: key-caps in plain CSS, all on ONE row at the same height, keyboard order: wide SPACE (throw) then ← ↑ ↓ → (move). */
+function DesktopKeyCaps(): React.ReactElement {
+  const cap: CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", height: 22, minWidth: 22, boxSizing: "border-box", borderRadius: 4, border: "1.5px solid #ffd23f", borderBottomWidth: 3, background: "#1b1f2e", color: "#ffd23f", fontSize: 12, fontWeight: 800, lineHeight: 1 };
+  const lab: CSSProperties = { marginTop: 3, fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", lineHeight: 1, textAlign: "center" };
+  const col: CSSProperties = { display: "inline-flex", flexDirection: "column", alignItems: "center" };
+  return (
+    <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 12 }}>
+      <span style={col}><span style={{ ...cap, width: 62, fontSize: 10, letterSpacing: "0.1em" }}>SPACE</span><span style={lab}>throw</span></span>
+      <span style={col}><span style={{ display: "inline-flex", gap: 3 }}>{["\u2190", "\u2191", "\u2193", "\u2192"].map((a) => <span key={a} style={cap}>{a}</span>)}</span><span style={lab}>move</span></span>
+    </span>
+  );
+}
+/* desktop dock cursor (isolated): crosshair over the bottom controls dock on fine-pointer, no-touch computers only; cursor only, buttons unchanged. */
+const DESK_CURSOR_CSS = ".pb-desk-crosshair,.pb-desk-crosshair *{cursor:crosshair !important}";
 const FLASH_CSS = "@keyframes pbFlash2s{0%{opacity:0}15%{opacity:1}75%{opacity:1}100%{opacity:0}}";
 
 export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart, plays, follow, publicDrop, freeTime, onActiveTick, onWorldComplete, startSel }: { onWorldComplete?: () => void; startSel?: number; freeTime?: { used: number; total: number }; onActiveTick?: (seconds: number) => Promise<void>; publicDrop?: boolean; previewPass?: boolean; onLevelClear?: (level: number) => void; onPlayStart?: () => Promise<boolean>; plays?: { used: number; max: number; unlimited?: boolean }; follow?: { handle: string; pinnedPostUrl: string } } = {}) {
@@ -406,6 +423,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     return () => { window.clearTimeout(t); window.removeEventListener("resize", place); };
   }, [flashHint, raiseMm, panelPos]);
   useEffect(() => { if (LAYOUT === "D" && phase === "playing" && isXInApp()) askFlash(XTIP); }, [phase, askFlash]);
+  useEffect(() => { if (LAYOUT === "D" && phase === "playing" && isDesktopNoTouch()) askFlash(KEYS_HINT); }, [phase, askFlash]);
   useEffect(() => { if (LAYOUT === "D" && phase === "playing") askFlash(EDGE_HINT); }, [phase, askFlash]);
   useEffect(() => { if (LAYOUT === "D" && showSettings) askFlash(DRAG_HINT); }, [showSettings, askFlash]);
   useEffect(() => {
@@ -1584,7 +1602,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             {TIP_JAR_URL !== "" && <a href={TIP_JAR_URL} target="_blank" rel="noopener noreferrer" style={linkBtn}>BUY PERP BOY A PINT 🍺</a>}
           </div>
         )}
-        <div ref={dockRowRef} style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, marginBottom: raisePx, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div ref={dockRowRef} className={isDesktopNoTouch() ? "pb-desk-crosshair" : undefined} style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, marginBottom: raisePx, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           {steeringDock}
           {midCol}
           {throwBtn}
@@ -1683,10 +1701,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           followHandle={follow?.handle} onPlayAgain={() => { advance(); blurActive(); }} onScoreboard={() => blurActive()} onExtraLife={phase === "over" && !extraUsedRef.current ? continueRun : undefined} pinnedPostUrl={follow?.pinnedPostUrl} bragRank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} font={theme.font.family} />
       )}
       {sponsorOn && <SponsorCard seconds={5} onDone={() => { sponsorOnRef.current = false; setSponsorOn(false); advance(); blurActive(); }} />}
+      {LAYOUT === "D" && isDesktopNoTouch() && <style>{DESK_CURSOR_CSS}</style>}
       {flashHint && (LAYOUT === "D") && (
         <>
           <style>{FLASH_CSS}</style>
-          <div data-testid={"flash-" + flashHint.id} onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.stopPropagation(); dismissFlash(); }} style={flashHint.spot === "settings" ? { ...flashStyle(flashHint.spot, flashTop), zIndex: 90 } : flashStyle(flashHint.spot, flashTop)}>{flashHint.text}</div>
+          <div data-testid={"flash-" + flashHint.id} onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.stopPropagation(); dismissFlash(); }} aria-label={flashHint.text} style={flashHint.id === "desktop_keys" ? { ...flashStyle(flashHint.spot, flashTop), borderRadius: 10, padding: "6px 10px", marginTop: -8 } : flashHint.spot === "settings" ? { ...flashStyle(flashHint.spot, flashTop), zIndex: 90 } : flashStyle(flashHint.spot, flashTop)}>{flashHint.id === "desktop_keys" ? <DesktopKeyCaps /> : flashHint.text}</div>
         </>
       )}
       {getAppOn && !isStandalone() && <InstallTip onClose={() => setGetAppOn(false)} />}
