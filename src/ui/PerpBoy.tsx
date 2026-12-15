@@ -251,7 +251,16 @@ function DesktopKeyCaps(): React.ReactElement {
   const col: CSSProperties = { display: "inline-flex", flexDirection: "column", alignItems: "center" };
   return (
     <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 12 }}>
-      <span style={col}><span style={{ ...cap, width: 62, fontSize: 10, letterSpacing: "0.1em" }}>SPACE</span><span style={lab}>throw</span></span>
+      <span style={col}>
+        <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 4 }}>
+          <span style={{ ...cap, width: 62, fontSize: 10, letterSpacing: "0.1em" }}>SPACE</span>
+          <span aria-label="mouse click" style={{ ...cap, width: 18, minWidth: 18, borderRadius: 8, position: "relative", padding: 0 }}>
+            <span style={{ position: "absolute", top: 2, left: "50%", width: 1.5, height: 6, marginLeft: -0.75, background: "#ffd23f", borderRadius: 1 }} />
+            <span style={{ position: "absolute", top: 9, left: 2, right: 2, height: 1.5, background: "#ffd23f" }} />
+          </span>
+        </span>
+        <span style={lab}>throw (click)</span>
+      </span>
       <span style={col}><span style={{ display: "inline-flex", gap: 3 }}>{["\u2190", "\u2191", "\u2193", "\u2192"].map((a) => <span key={a} style={cap}>{a}</span>)}</span><span style={lab}>move</span></span>
     </span>
   );
@@ -854,6 +863,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const resetInput = useCallback((): void => {
     const i = inputRef.current;
     i.left = false; i.right = false; i.up = false; i.down = false; i.throwReq = false; i.axis = 0;
+    steerKeys.current.l = false; steerKeys.current.r = false;
     setTilt(0);
   }, []);
   const blurActive = (): void => {
@@ -1238,8 +1248,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       const ph = phaseRef.current;
       if (k === " " || k.indexOf("arrow") === 0) e.preventDefault();
       unlock();
-      if (k === "arrowleft" || k === "a") i.left = true;
-      else if (k === "arrowright" || k === "d") i.right = true;
+      if (k === "arrowleft" || k === "a") { steerKeys.current.l = true; if (hoverSideRef.current > 0) i.right = false; i.left = true; }
+      else if (k === "arrowright" || k === "d") { steerKeys.current.r = true; if (hoverSideRef.current < 0) i.left = false; i.right = true; }
       else if (k === "arrowup" || k === "w") i.up = true;
       else if (k === "arrowdown" || k === "s") i.down = true;
       else if (k === " " || k === "enter") {
@@ -1256,12 +1266,13 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       const k = e.key.toLowerCase();
       const i = inputRef.current;
       if (k === " ") e.preventDefault();
-      if (k === "arrowleft" || k === "a") i.left = false;
-      else if (k === "arrowright" || k === "d") i.right = false;
+      if (k === "arrowleft" || k === "a") { steerKeys.current.l = false; i.left = false; }
+      else if (k === "arrowright" || k === "d") { steerKeys.current.r = false; i.right = false; }
+      if ((k === "arrowleft" || k === "a" || k === "arrowright" || k === "d") && !keySteerHeld() && hoverSideRef.current !== 0) { i.left = hoverSideRef.current < 0; i.right = hoverSideRef.current > 0; }
       else if (k === "arrowup" || k === "w") i.up = false;
       else if (k === "arrowdown" || k === "s") i.down = false;
     };
-    const onBlur = (): void => resetInput();
+    const onBlur = (): void => { steerKeys.current.l = false; steerKeys.current.r = false; resetInput(); };
     const onVis = (): void => { if (document.hidden && phaseRef.current === "playing") togglePause(); };
     window.addEventListener("keydown", onDown);
     window.addEventListener("keyup", onUp);
@@ -1308,6 +1319,15 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const [hoverSide, setHoverSide] = useState<-1 | 0 | 1>(0);
   const hoverSideRef = useRef<-1 | 0 | 1>(0);
   const hoverHeld = useRef<boolean>(false);
+  const steerKeys = useRef<{ l: boolean; r: boolean }>({ l: false, r: false });
+  const keySteerHeld = (): boolean => steerKeys.current.l || steerKeys.current.r;
+  /* desktop mouse throw (isolated): fine-pointer, no-touch computers only; left or right click on the play canvas while playing = one throw, same path as Space / throw button. */
+  const mouseThrow = (e: PointerEvent<HTMLCanvasElement>): void => {
+    if (!isDesktopNoTouch() || e.pointerType !== "mouse") return;
+    if (e.button !== 0 && e.button !== 2) return;
+    if (e.button === 2) e.preventDefault();
+    requestThrow();
+  };
   const hoverStop = (): void => { if (hoverSideRef.current === 0 && !hoverHeld.current) return; hoverHeld.current = false; const was = hoverSideRef.current; hoverSideRef.current = 0; setHoverSide(0); if (was < 0) inputRef.current.left = false; if (was > 0) inputRef.current.right = false; setTilt(0); };
   const hoverStopRef = useRef(hoverStop); hoverStopRef.current = hoverStop;
   useEffect(() => {
@@ -1327,7 +1347,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       const side: -1 | 0 | 1 = f < edge ? -1 : f > 1 - edge ? 1 : 0;
       if (side === hoverSideRef.current) return;
       hoverSideRef.current = side; setHoverSide(side);
-      inputRef.current.left = side < 0; inputRef.current.right = side > 0; setTilt(side);
+      if (!keySteerHeld()) { inputRef.current.left = side < 0; inputRef.current.right = side > 0; setTilt(side); }
     },
     onPointerUp: (e: PointerEvent<HTMLDivElement>): void => {
       steerEnd(); hoverHeld.current = false;
@@ -1337,11 +1357,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       const f = (e.clientX - r.left) / Math.max(1, r.width);
       const edge = prefs.mode === "bars" ? 0.44 : 0.27;
       const side: -1 | 0 | 1 = f < edge ? -1 : f > 1 - edge ? 1 : 0;
-      hoverSideRef.current = side; setHoverSide(side); inputRef.current.left = side < 0; inputRef.current.right = side > 0; setTilt(side);
+      hoverSideRef.current = side; setHoverSide(side); if (!keySteerHeld()) { inputRef.current.left = side < 0; inputRef.current.right = side > 0; setTilt(side); }
     },
     onPointerLeave: (): void => { if (isDesktopNoTouch()) hoverStop(); },
     onPointerCancel: (): void => { steerEnd(); hoverStop(); },
-    onLostPointerCapture: (): void => { steerEnd(); if (isDesktopNoTouch() && hoverSideRef.current !== 0) { inputRef.current.left = hoverSideRef.current < 0; inputRef.current.right = hoverSideRef.current > 0; setTilt(hoverSideRef.current); } },
+    onLostPointerCapture: (): void => { steerEnd(); if (isDesktopNoTouch() && hoverSideRef.current !== 0 && !keySteerHeld()) { inputRef.current.left = hoverSideRef.current < 0; inputRef.current.right = hoverSideRef.current > 0; setTilt(hoverSideRef.current); } },
   };
   const steerProps = {
     onPointerDown: (e: PointerEvent<HTMLDivElement>): void => {
@@ -1561,6 +1581,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               width={W}
               height={H}
               style={{ ...noSelect, width: "100%", height: "100%", display: "block", imageRendering: "pixelated" }}
+              onPointerDown={mouseThrow}
+              onContextMenu={(e: { preventDefault: () => void }): void => { if (isDesktopNoTouch()) e.preventDefault(); }}
             />
             {phase === "playing" && (
               <>
