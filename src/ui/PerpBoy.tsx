@@ -1304,6 +1304,45 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     setTilt(a);
   };
   const steerEnd = (): void => { inputRef.current.axis = 0; setTilt(0); };
+  /* desktop hover-steer (isolated): fine-pointer, no-touch computers only. Crosshair over the left side/half of the steering dock steers left, right side/half steers right, no click; middle or leaving stops. Click-hold, touch and keyboard unchanged. */
+  const [hoverSide, setHoverSide] = useState<-1 | 0 | 1>(0);
+  const hoverSideRef = useRef<-1 | 0 | 1>(0);
+  const hoverHeld = useRef<boolean>(false);
+  const hoverStop = (): void => { if (hoverSideRef.current === 0 && !hoverHeld.current) return; hoverHeld.current = false; const was = hoverSideRef.current; hoverSideRef.current = 0; setHoverSide(0); if (was < 0) inputRef.current.left = false; if (was > 0) inputRef.current.right = false; setTilt(0); };
+  const hoverStopRef = useRef(hoverStop); hoverStopRef.current = hoverStop;
+  useEffect(() => {
+    if (!isDesktopNoTouch()) return undefined;
+    const stop = (): void => hoverStopRef.current();
+    window.addEventListener("blur", stop);
+    return () => window.removeEventListener("blur", stop);
+  }, []);
+  const hoverProps = {
+    onPointerMove: (e: PointerEvent<HTMLDivElement>): void => {
+      if (e.buttons !== 0 || e.pointerType === "touch") { hoverHeld.current = true; steerProps.onPointerMove(e); return; }
+      if (!isDesktopNoTouch() || e.pointerType !== "mouse") return;
+      if (hoverHeld.current) { hoverHeld.current = false; }
+      const r = e.currentTarget.getBoundingClientRect();
+      const f = (e.clientX - r.left) / Math.max(1, r.width);
+      const edge = prefs.mode === "bars" ? 0.44 : 0.27;
+      const side: -1 | 0 | 1 = f < edge ? -1 : f > 1 - edge ? 1 : 0;
+      if (side === hoverSideRef.current) return;
+      hoverSideRef.current = side; setHoverSide(side);
+      inputRef.current.left = side < 0; inputRef.current.right = side > 0; setTilt(side);
+    },
+    onPointerUp: (e: PointerEvent<HTMLDivElement>): void => {
+      steerEnd(); hoverHeld.current = false;
+      if (!isDesktopNoTouch() || e.pointerType !== "mouse") return;
+      const r = e.currentTarget.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { hoverStop(); return; }
+      const f = (e.clientX - r.left) / Math.max(1, r.width);
+      const edge = prefs.mode === "bars" ? 0.44 : 0.27;
+      const side: -1 | 0 | 1 = f < edge ? -1 : f > 1 - edge ? 1 : 0;
+      hoverSideRef.current = side; setHoverSide(side); inputRef.current.left = side < 0; inputRef.current.right = side > 0; setTilt(side);
+    },
+    onPointerLeave: (): void => { if (isDesktopNoTouch()) hoverStop(); },
+    onPointerCancel: (): void => { steerEnd(); hoverStop(); },
+    onLostPointerCapture: (): void => { steerEnd(); if (isDesktopNoTouch() && hoverSideRef.current !== 0) { inputRef.current.left = hoverSideRef.current < 0; inputRef.current.right = hoverSideRef.current > 0; setTilt(hoverSideRef.current); } },
+  };
   const steerProps = {
     onPointerDown: (e: PointerEvent<HTMLDivElement>): void => {
       e.preventDefault(); unlock();
@@ -1410,6 +1449,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const steeringDock = (
     <div
       {...steerProps}
+      {...hoverProps}
       style={{
         ...noSelect,
         width: prefs.mode === "bars" ? dock : undefined,
@@ -1431,6 +1471,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         overflow: "hidden",
       }}
     >
+      {hoverSide !== 0 && <div data-testid="hover-steer" aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, [hoverSide < 0 ? "left" : "right"]: 0, width: "50%", pointerEvents: "none", background: "rgba(62,224,122,0.32)", boxShadow: "inset 0 0 0 3px #3ee07a", borderRadius: hoverSide < 0 ? "12px 0 0 12px" : "0 12px 12px 0" }} />}
       {prefs.mode === "bars" ? (
         <>
           <BmxBars tilt={tilt} px={dock * 0.92} />
