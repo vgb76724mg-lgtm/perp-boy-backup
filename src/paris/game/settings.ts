@@ -42,7 +42,6 @@ export const MUSIC_TRACKS: MusicTrack[] = [
   { id: "paris_garage_punk", label: "Paris Garage-Punk", paris: true },
   { id: "paris_twilight_synth", label: "Twilight Synthwave", paris: true },
   { id: "musketeer", label: "12/21 v2 Vocals" },
-  { id: "mintbeat", label: "Red Right Hand (Mk 1)" },
   { id: "bluegrass", label: "Banjo Chase" },
   { id: "pogues", label: "Pogues Punk" },
   { id: "synth", label: "Retro Synth" },

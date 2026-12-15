@@ -8,7 +8,7 @@ const clip = (file: string, id: string, label: string): AudioClip => ({ id, src:
 
 /* Gameplay tracks, same order as RIDE_KEYS: musketeer, bluegrass, pogues. */
 export const RIDE_CLIPS: AudioClip[] = [
-  clip("music_musketeer_cb.mp3", "musketeer", "Levels 3 and 5 original Mint gameplay beat"),
+  { id: "musketeer", src: "", label: "Levels 3 and 5: no music bed (Red Bright Hand pulled, 15 Dec 2026)" },
   clip("music_bluegrass_banjo_chase.mp3", "bluegrass", "Level 2 Bluegrass Banjo Chase"),
   clip("music_irish_pogues_punk.mp3", "pogues", "Level 4 Irish Pogues Punk"),
 ];

@@ -8,7 +8,6 @@ export const RIDE_CLIPS: AudioClip[] = [
   clip("music_paris_garage_punk.mp3", "paris_garage_punk", "Paris Garage-Punk (L4 Left Bank Midnight Blitz)"),
   clip("music_paris_twilight_synth.mp3", "paris_twilight_synth", "Twilight Synthwave (L5 Arc Finale + Bonus Round)"),
   clip("music_track_1221_v2_vocals.mp3", "musketeer", "Twelve Twenty-One v2 vocals (Paris gameplay)"),
-  clip("music_red_right_hand.mp3", "mintbeat", "Red Right Hand (Mk 1) - exact Mk 1 Perp Boy Levels 3 and 5 track"),
   clip("music_bluegrass_banjo_chase.mp3", "bluegrass", "Bluegrass Banjo Chase (Level 2)"),
   clip("music_irish_pogues_punk.mp3", "pogues", "Irish Pogues Punk (Level 4)"),
 ];
