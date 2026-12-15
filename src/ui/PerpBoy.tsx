@@ -246,8 +246,8 @@ const KEYS_HINT: FlashHint = { id: "desktop_keys", text: "Arrow keys move \u00b7
 function isDesktopNoTouch(): boolean { try { return !!window.matchMedia && window.matchMedia("(pointer: fine)").matches && !window.matchMedia("(pointer: coarse)").matches && !("ontouchstart" in window) && (navigator.maxTouchPoints || 0) === 0; } catch { return false; } }
 /* desktop key hint drawing: key-caps in plain CSS, all on ONE row at the same height, keyboard order: wide SPACE (throw) then ← ↑ ↓ → (move). */
 function DesktopKeyCaps(): React.ReactElement {
-  const cap: CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", height: 22, minWidth: 22, boxSizing: "border-box", borderRadius: 4, border: "1.5px solid #ffd23f", borderBottomWidth: 3, background: "#1b1f2e", color: "#ffd23f", fontSize: 12, fontWeight: 800, lineHeight: 1 };
-  const lab: CSSProperties = { marginTop: 3, fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", lineHeight: 1, textAlign: "center" };
+  const cap: CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", height: 16, minWidth: 16, boxSizing: "border-box", borderRadius: 4, border: "1.5px solid #ffd23f", borderBottomWidth: 3, background: "#1b1f2e", color: "#ffd23f", fontSize: 12, fontWeight: 800, lineHeight: 1 };
+  const lab: CSSProperties = { marginTop: 1, fontSize: 9, fontWeight: 800, letterSpacing: "0.08em", lineHeight: 1, textAlign: "center" };
   const col: CSSProperties = { display: "inline-flex", flexDirection: "column", alignItems: "center" };
   return (
     <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 12 }}>
@@ -1768,7 +1768,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       {flashHint && (LAYOUT === "D") && (
         <>
           <style>{FLASH_CSS}</style>
-          <div data-testid={"flash-" + flashHint.id} onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.stopPropagation(); dismissFlash(); }} aria-label={flashHint.text} style={flashHint.id === "desktop_keys" ? { ...flashStyle(flashHint.spot, flashTop), borderRadius: 10, padding: "6px 10px", marginTop: -8 } : flashHint.spot === "settings" ? { ...flashStyle(flashHint.spot, flashTop), zIndex: 90 } : flashStyle(flashHint.spot, flashTop)}>{flashHint.id === "desktop_keys" ? <DesktopKeyCaps /> : flashHint.text}</div>
+          <div data-testid={"flash-" + flashHint.id} onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.stopPropagation(); dismissFlash(); }} aria-label={flashHint.text} style={flashHint.id === "desktop_keys" ? { ...flashStyle(flashHint.spot, flashTop), borderRadius: 10, padding: "1px 8px", marginTop: 12 } : flashHint.spot === "settings" ? { ...flashStyle(flashHint.spot, flashTop), zIndex: 90 } : flashStyle(flashHint.spot, flashTop)}>{flashHint.id === "desktop_keys" ? <DesktopKeyCaps /> : flashHint.text}</div>
         </>
       )}
       {getAppOn && !isStandalone() && <InstallTip onClose={() => setGetAppOn(false)} />}
