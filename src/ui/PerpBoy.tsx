@@ -23,6 +23,7 @@ import LegalFooter from "./LegalFooter";
 import { SponsorCard } from "../traffic/Doors";
 import DailyPerpEnd from "../shareC/DailyPerpEnd";
 import InstallTip, { installTipEligible, inXBrowser } from "../traffic/InstallTip";
+import { isTvRoute } from "../tv/room";
 import { isStandalone } from "../traffic/traffic";
 import {
   BGM_FULL_LEVEL,
@@ -193,6 +194,7 @@ function RolledPaper(props: { px: number }) {
 // PREVIEW ONLY: ?layout=A|B|C picks a screen-layout option; default (no param) = current live layout.
 const LAYOUT: "cur" | "A" | "B" | "C" | "D" = (() => { try { const v = new URLSearchParams(window.location.search).get("layout"); return v === "A" || v === "B" || v === "C" || v === "cur" ? v : "D"; } catch { return "D"; } })();
 const LAYOUT_GAP: number = LAYOUT === "A" ? 40 : 60;
+const TV_SCREEN: boolean = isTvRoute(); // TV MODE v1 (/tv): phone pad is the controller, so the street fills the screen and the on-screen thumb dock + install tip stay hidden
 
 /* r4b: compact draggable Settings. Panel position {x,y} = top-left px, null = centred; remembered in localStorage. */
 type PanelPos = { x: number; y: number };
@@ -1552,7 +1554,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
 
   return (
     <div className={LAYOUT === "D" ? "pb-root-stable" : undefined} style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, height: LAYOUT === "cur" ? "clamp(560px, 100dvh, 940px)" : LAYOUT === "D" ? undefined : "clamp(560px, 100svh, 940px)", padding: LAYOUT === "C" ? "8px 2px 10px" : "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + " + (LAYOUT === "C" ? 22 : 40) + "px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
-      <div style={{ width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", minHeight: 0 }}>
+      <div style={{ width: "100%", maxWidth: TV_SCREEN ? 1400 : 460, display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div ref={rideRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{RIDE_CLIPS.map((c) => c.src ? <GameAudio key={c.src} src={c.src} label={c.label} /> : <audio key={c.id} preload="none" aria-label={c.label} />)}</div>
         <div ref={noirRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={NOIR_CLIP.src} label={NOIR_CLIP.label} /></div>
         <div ref={stingerRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={STINGER_CLIP.src} label={STINGER_CLIP.label} /></div>
@@ -1591,7 +1593,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               onPointerDown={mouseThrow}
               onContextMenu={(e: { preventDefault: () => void }): void => { if (isDesktopNoTouch()) e.preventDefault(); }}
             />
-            {phase === "playing" && (
+            {phase === "playing" && !TV_SCREEN && (
               <>
                 <button {...hold("down")} style={{ ...arcadeTab("brake"), ...(lh ? { right: 8 } : { left: 8 }) }}>▼ BRAKE</button>
                 <button {...hold("up")} style={{ ...arcadeTab("fast"), ...(lh ? { left: 8 } : { right: 8 }) }}>▲ FAST</button>
@@ -1672,7 +1674,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             {TIP_JAR_URL !== "" && <a href={TIP_JAR_URL} target="_blank" rel="noopener noreferrer" style={linkBtn}>BUY PERP BOY A PINT 🍺</a>}
           </div>
         )}
-        <div ref={dockRowRef} className={isDesktopNoTouch() ? "pb-desk-crosshair" : undefined} style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, marginBottom: raisePx, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div ref={dockRowRef} className={isDesktopNoTouch() ? "pb-desk-crosshair" : undefined} style={{ ...noSelect, flex: "0 0 auto", marginTop: 4, marginBottom: raisePx, display: "flex", flexDirection: lh ? "row-reverse" : "row", alignItems: "center", justifyContent: "space-between", gap: 8, ...(TV_SCREEN ? { display: "none" } : {}) }}>
           {steeringDock}
           {midCol}
           {throwBtn}
@@ -1739,6 +1741,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 <button style={{ ...small, minHeight: 30, background: "#3ee07a", color: "#05230f", border: "none" }} onClick={() => { setShowSettings(false); blurActive(); }}>Done</button>
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "5px 8px", borderRadius: 8, background: "rgba(255,255,255,0.05)", fontSize: 11, fontWeight: 800 }}><span>↕ RAISE CONTROLS <span data-testid="raise-readout" style={{ color: "#ffd23f" }}>{raiseMm.toFixed(1)} mm</span></span><button style={{ ...small, minHeight: 26, fontSize: 10 }} onClick={() => { changeRaise(0); blurActive(); }}>Reset</button></div>
+              {window.location.pathname.replace(/\/$/, "") !== "/tv" && <a data-testid="tv-mode-link" href="/tv" target="_blank" rel="noopener" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 6, padding: "5px 8px", borderRadius: 8, background: "rgba(255,255,255,0.05)", fontSize: 11, fontWeight: 800, color: "#f5f7fa", textDecoration: "none" }}><span>📺 TV MODE <span style={{ color: "#9aa3b8", fontWeight: 700 }}>big screen + phone pad</span></span><span style={{ color: "#ffd23f" }}>Open /tv ↗</span></a>}
               <VoiceChatterSetting />
               <OwnerVoiceTuning level={stageIdx + 1} accent="#ffd23f" />
             </div>
@@ -1778,7 +1781,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           <div data-testid={"flash-" + flashHint.id} onPointerDown={(e: PointerEvent<HTMLDivElement>): void => { e.stopPropagation(); dismissFlash(); }} aria-label={flashHint.text} style={flashHint.id === "desktop_keys" ? { ...flashStyle(flashHint.spot, flashTop), borderRadius: 10, padding: "1px 8px", marginTop: 12 } : flashHint.spot === "settings" ? { ...flashStyle(flashHint.spot, flashTop), zIndex: 90 } : flashStyle(flashHint.spot, flashTop)}>{flashHint.id === "desktop_keys" ? <DesktopKeyCaps /> : flashHint.text}</div>
         </>
       )}
-      {getAppOn && !isStandalone() && <InstallTip onClose={() => setGetAppOn(false)} />}
+      {getAppOn && !isStandalone() && !TV_SCREEN && <InstallTip onClose={() => setGetAppOn(false)} />}
       {LAYOUT === "D" && phase === "start" && !isStandalone() && !getAppOn && <button data-testid="get-app-btn" onClick={openGetApp} style={{ position: "fixed", right: 10, top: "calc(env(safe-area-inset-top, 0px) + 8px)", zIndex: 45,  ...noSelect, minHeight: 30, padding: "0 10px", borderRadius: 999, border: "1.5px solid #ffd166", background: "rgba(20,16,10,0.85)", color: "#ffd166", fontFamily: theme.font.family, fontWeight: 800, fontSize: 11, cursor: "pointer" }}>📲 Get the app</button>}
       <LegalFooter />
     </div>

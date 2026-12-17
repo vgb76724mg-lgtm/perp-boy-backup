@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { sql } from "./db.mjs";
 import { record, addPlaySeconds, readStats, pruneOld } from "./analytics.mjs";
 import { handleShare } from "./share.mjs";
+import { attachTvRelay } from "./tvRelay.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -747,6 +748,11 @@ async function serveStatic(req, res, url) {
     await serveIndex(req, res, path.join(dist, "app.html"), "/app");
     return;
   }
+  // TV MODE v1: the big screen (/tv) and the phone controller (/pad, alias /controller) are the same SPA, routed in src/main.tsx
+  if (/^\/(tv|pad|controller)\/?$/.test(url.pathname)) {
+    await serveIndex(req, res, path.join(dist, "index.html"), url.pathname.replace(/\/$/, ""));
+    return;
+  }
   const decoded = decodeURIComponent(url.pathname);
   const rel = path.normalize(decoded).replace(/^(\.\.(\/|\\|$))+/, "");
   let file = path.join(dist, rel === path.sep ? "index.html" : rel);
@@ -841,6 +847,7 @@ await new Promise((resolve, reject) => {
 });
 await sql("select 1");
 void pruneOld();
+attachTvRelay(server); // TV MODE v1 WebSocket relay at /ws/tv
 server.listen(port, "0.0.0.0", () => {
   console.log("perp-boy listening on http://127.0.0.1:" + port);
 });

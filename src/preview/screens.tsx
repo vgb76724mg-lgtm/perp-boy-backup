@@ -196,7 +196,7 @@ export function PreviewApp() {
       if (stop) return;
       let session = await readSession();
       if (stop) return;
-      const isDrop = window.location.pathname.replace(/\/$/, "") === "/play" || new URLSearchParams(window.location.search).get("drop") === "x";
+      const isDrop = window.location.pathname.replace(/\/$/, "") === "/play" || window.location.pathname.replace(/\/$/, "") === "/tv" || new URLSearchParams(window.location.search).get("drop") === "x";
       if (!token && isDrop && session.role === "none") {
         const drop = await claimPublicDrop();
         if (stop) return;
