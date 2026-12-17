@@ -190,7 +190,7 @@ export class VoiceDirector {
   level(lvl: number, len: number): void {
     this.lvl = lvl; this.len = Math.max(400, len); this.bigUsed = 0; this.lastBigPy = -1e9; this.heard.clear();
     this.pending = []; this.ovPlan = null; this.prevLives = -1; this.prevDel = -1; this.started = false; this.passed = new WeakSet<object>();
-    this.lvlStartAt = -1; this.mk = levelMarkers(lvl); this.mkFired.clear(); this.mkHz.clear(); this.starts = []; stopMarkerLoop();
+    this.lvlStartAt = -1; this.lapSaid.clear(); this.mk = levelMarkers(lvl); this.mkFired.clear(); this.mkHz.clear(); this.starts = []; stopMarkerLoop();
   }
   /** owner per-level gap x player chatter multiplier, read live so a Settings change applies straight away */
   get lvlGap(): number { const gi = w2i(this.w, this.lvl); return levelGap(this.w === "mk1" ? gi + 1 : gi + 6) * chatterMul(); }
@@ -234,6 +234,7 @@ export class VoiceDirector {
       if (bag.length > 1 && bag[0] === last) { const t = bag[0]; bag[0] = bag[1]; bag[1] = t; }
     }
     let c = bag.shift() as number;
+    if (this.w === "mk1" && this.lapSaid.has(this.lapKey(ch, c))) { const k = bag.findIndex((x: number) => !this.lapSaid.has(this.lapKey(ch, x))); if (k >= 0) { const alt = bag[k]; bag[k] = c; c = alt; } }
     if (this.w === "mk1" && c === this.lastLine.get(ch) && pool.length > 1) { const alt = pool.find((x: number) => x !== c) as number; const k = bag.indexOf(alt); if (k >= 0) bag[k] = c; c = alt; } // 15 Dec: never the same line twice in a row, even when a forced cue played it without using the bag
     this.bags.set(ch, bag); return c;
   }
@@ -245,7 +246,8 @@ export class VoiceDirector {
       for (let i = this.oldboBag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = this.oldboBag[i]; this.oldboBag[i] = this.oldboBag[j]; this.oldboBag[j] = t; }
       if (this.oldboBag[0] === this.oldboLast) { const t = this.oldboBag[0]; this.oldboBag[0] = this.oldboBag[1]; this.oldboBag[1] = t; }
     }
-    const st = this.oldboBag.shift() as number;
+    let st = this.oldboBag.shift() as number;
+    if (this.lapSaid.has("oldbo:" + st)) { const k = this.oldboBag.findIndex((x: number) => !this.lapSaid.has("oldbo:" + x)); if (k >= 0) { const alt = this.oldboBag[k]; this.oldboBag[k] = st; st = alt; } }
     this.oldboLast = st;
     this.oldboTake[st] = !this.oldboTake[st];
     void want;
@@ -279,11 +281,13 @@ export class VoiceDirector {
     const r = cands[0];
     this.pending = this.pending.filter((p: VReq) => p !== r);
     this.ovPlan = null;
-    return { ...r, clip: this.draw(r.ch, r.clip, r.forced) };
+    const oc = this.draw(r.ch, r.clip, r.forced);
+    if (this.lapRepeat(r.ch, oc)) return null;
+    return { ...r, clip: oc };
   }
   /** the overlap line really started on lane 2 */
   overlapStarted(r: VReq, now: number): void {
-    this.ovActive = true; this.sinceOv = 0; this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch); this.starts.push(now);
+    this.ovActive = true; this.sinceOv = 0; this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch); this.starts.push(now); this.lapSaid.add(this.lapKey(r.ch, r.clip));
     const L: VLog = { ov: true, t: Math.round(now), w: this.w, lvl: this.lvl, ch: r.ch, clip: r.clip, file: this.files[r.clip] || "?", trig: r.trig, prio: r.prio };
     const win = window as unknown as { __pbVoiceLog?: VLog[] };
     (win.__pbVoiceLog = win.__pbVoiceLog || []).push(L);
@@ -314,14 +318,15 @@ export class VoiceDirector {
     // story follow-ups first, then anyone not heard yet this level (so every character gets its moment), then priority, then oldest
     cands.sort((a: VReq, b: VReq) => (Number(b.chain) - Number(a.chain)) || (Number(!this.heard.has(b.ch)) - Number(!this.heard.has(a.ch))) || (b.prio - a.prio) || (a.t - b.t));
     const r = cands[0];
-    this.pending = this.pending.filter((p: VReq) => p !== r);
     const clip = this.draw(r.ch, r.clip, r.forced || r.chain);
+    if (this.lapRepeat(r.ch, clip)) { this.pending = this.pending.filter((p: VReq) => p !== r); return this.next(now, py, busy); } // already heard this lap: drop, try the next waiting line
+    this.pending = this.pending.filter((p: VReq) => p !== r);
     return { ...r, clip };
   }
   /** the line really started (playVoice returned true) */
   started_(r: VReq, now: number, py: number): void {
     this.lastStart = now; this.curStart = now; this.curPrio = r.prio; this.busy = true;
-    this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch);
+    this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch); this.lapSaid.add(this.lapKey(r.ch, r.clip));
     if (r.prio >= 1 && !r.chain) { this.bigUsed += 1; if (r.prio === 1) this.lastBigPy = py; }
     const L: VLog = { t: Math.round(now), w: this.w, lvl: this.lvl, ch: r.ch, clip: r.clip, file: this.files[r.clip] || "?", trig: r.trig, prio: r.prio };
     const win = window as unknown as { __pbVoiceLog?: VLog[] };
@@ -334,6 +339,17 @@ export class VoiceDirector {
   quiet(now: number): boolean { return !this.busy && this.pending.length === 0 && (now - this.lastEnd) / 1000 >= DIRECTOR.BREATH_S; }
   clear(): void { this.pending = []; }
 
+  /* NO-REPEAT-PER-LAP (Gavin 17 Dec 2026: no voice line or word constantly repeating all the way through a level or lap).
+     Main game (Mk 1) only: each distinct line may be heard at most ONCE per level / lap. Old Bo's two takes of one statement count as the same line;
+     Karen's three "FASCIST!" takes all say the same word, so Karen shouts FASCIST! at most once per lap. A request whose line was already heard
+     this lap is dropped silently (never queued). Paris (Mk 2) is unchanged. Reset on every new level / restart. */
+  lapSaid = new Set<string>();
+  lapKey(ch: string, clip: number): string { return ch === "oldbo" ? "oldbo:" + (clip % 6) : ch === "karen" ? "karen:fascist" : ch + ":" + clip; }
+  lapRepeat(ch: string, clip: number): boolean {
+    if (this.w !== "mk1") return false;
+    if (this.lapSaid.has(this.lapKey(ch, clip))) { const w = window as unknown as { __pbLapRepeatBlocked?: number }; w.__pbLapRepeatBlocked = (w.__pbLapRepeatBlocked || 0) + 1; return true; }
+    return false;
+  }
   lvlStartAt = -1;
   /** Bo cadence: on the hook levels, if Bo has not started a line for one Bo-chatter gap, ask the queue for his next line (cue only, no visual change). */
   /** QUIET-STREET FALLBACK (17 Dec 2026, OLL-246 "voices stop after ~33 s"). Root cause: the back third of most streets only has Old Bo / Bo triggers,

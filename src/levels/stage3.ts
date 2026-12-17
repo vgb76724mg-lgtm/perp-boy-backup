@@ -19,7 +19,7 @@ export const stage3: StageConfig = {
       { kind: "karen", x: 10, y: 1560 },
     ],
     mailShift: [], canDY: 74, canX: [-28, -16],
-    bgm: "musketeer", stinger: true, lamps: false,
+    bgm: "wasp", stinger: true, lamps: false,
     sky: ["rgba(255,104,40,0.28)", "rgba(255,150,60,0.11)", "rgba(255,176,84,0.07)"],
     intro: ["BRICKS, DOG POOP, ROADWORKS,", "DOGS, MOWERS + 2 OLD GUYS!"],
     palette: {

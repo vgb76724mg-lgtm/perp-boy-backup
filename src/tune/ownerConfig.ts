@@ -25,6 +25,8 @@ export const DIALS: DialDef[] = [
   // levels (dB offsets on top of the matched mix)
   { id: "levels.crowdDb", label: "Crowd loops (rabble) level", group: "levels", min: -12, max: 6, step: 0.5, unit: " dB", def: 0 },
   { id: "levels.stingerDb", label: "12/21 stinger level", group: "levels", min: -12, max: 6, step: 0.5, unit: " dB", def: 0 },
+  { id: "levels.glassDb", label: "Glass-smash SFX level (Levels 3 and 5)", group: "levels", min: -12, max: 6, step: 0.5, unit: " dB", def: 0 },
+  { id: "levels.glassOn", label: "Glass-smash SFX on (Levels 3 and 5)", group: "levels", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
   // sprite dials (future sprite adjuster plugs in here; defaults = no change)
   { id: "sprites.scale", label: "Sprite scale (future)", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
   { id: "sprites.speed", label: "Sprite walk speed (future)", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },

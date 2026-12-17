@@ -31,9 +31,9 @@ export type CarKind = "roadster" | "sedan" | "beetle";
 export type SoundName = "whistle" | "splash" | "throw" | "thwack" | "thud" | "bonk" | "ding" | "smash" | "pickup" | "crash" | "bark" | "honk" | "empty" | "start" | "fanfare" | "gameover" | "plop";
 export type HoldKey = "left" | "right" | "up" | "down";
 export type Pt = [number, number];
-export type RideKey = "synth" | "musketeer" | "bluegrass" | "pogues";
+export type RideKey = "synth" | "musketeer" | "bluegrass" | "pogues" | "wasp" | "punk";
 
-export const RIDE_KEYS: RideKey[] = ["musketeer", "bluegrass", "pogues"];
+export const RIDE_KEYS: RideKey[] = ["wasp", "bluegrass", "pogues", "punk"]; // same order as RIDE_CLIPS (wasp = L3, punk = L5; 17 Dec CC0 beds)
 
 export type HzKind = "bin" | "cones" | "guard" | "drum" | "clown" | "hydrant" | "scooter" | "cop" | "karen" | "trolley" | "skater" | "dopeyPink" | "dopeyGreen"
   | "plasterer" | "dogwalker" | "warden" | "youtuber" | "pubmate" | "tracksuit" | "granny" | "goth" | "tinfoil"

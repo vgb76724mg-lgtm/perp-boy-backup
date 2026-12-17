@@ -39,7 +39,7 @@ export const stage5: StageConfig = {
       { kind: "karen", x: 8, y: 2005 },
     ],
     mailShift: [{ lot: 2, dx: 0, dy: -22 }, { lot: 7, dx: 0, dy: 20 }, { lot: 10, dx: 7, dy: 5 }], canDY: 66, canX: [-30, -18],
-    bgm: "musketeer", stinger: true, lamps: true,
+    bgm: "punk", stinger: true, lamps: true,
     sky: ["rgba(150,70,210,0.34)", "rgba(90,50,170,0.16)", "rgba(30,24,90,0.14)"],
     intro: ["ALL 12 MAYHEM HAZARDS + UMBRELLA WALL!", "PAPER THE BROLLY FOR +150 BONUS!"],
     palette: {

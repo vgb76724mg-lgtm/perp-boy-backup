@@ -14,6 +14,7 @@ import { VoiceDirector } from "../audio/director";
 import { voiceGainMul, musicDuckGain, sfxDipGain } from "../audio/voiceTune";
 import VoiceChatterSetting from "../audio/VoiceChatterSetting";
 import { CrowdLoopsLayer } from "../audio/crowdLoops";
+import { GlassSmashLayer } from "../audio/glassSmash";
 import { dbGain, ownerCfg } from "../tune/ownerConfig";
 import { loopsGain } from "../audio/loopsLevel";
 import OwnerVoiceTuning from "../audio/OwnerVoiceTuning";
@@ -572,6 +573,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           // third sound layer: own lane into the same limiter; reads state only, never touches voices / stinger / SFX
           try { fillerRef.current = new FillerLayer(ac, lim, { level: () => stageIdxRef.current + 1, playing: () => phaseRef.current === "playing", soundOn: () => soundRef.current, voiceOn: () => voiceActiveRef.current || voice2ActiveRef.current, stingerOn: () => stingerActiveRef.current, requestSpare: (ch: string, clip: number) => { directorRef.current.request({ ch, clip, trig: "filler", now: performance.now() }); } }); } catch { /* filler unavailable */ }
           try { new CrowdLoopsLayer(ac, lim, { level: () => stageIdxRef.current + 1, playing: () => phaseRef.current === "playing", soundOn: () => soundRef.current, voiceOn: () => voiceActiveRef.current || voice2ActiveRef.current }, false); } catch { /* crowd loops unavailable */ }
+          // glass-smash SFX layer (Levels 3 and 5): own lane into the same limiter; reads state only
+          try { new GlassSmashLayer(ac, lim, { level: () => stageIdxRef.current + 1, playing: () => phaseRef.current === "playing", soundOn: () => soundRef.current, voiceOn: () => voiceActiveRef.current || voice2ActiveRef.current }); } catch { /* glass smash unavailable */ }
           const duck = ac.createGain();
           duck.gain.setValueAtTime(1, ac.currentTime);
           duck.connect(lim);
@@ -610,7 +613,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           musicBusRef.current = bus;
           // Level 1 synth groove fader (built-in Web Audio, 100% ours)
           const sg = ac.createGain(); sg.gain.setValueAtTime(0, ac.currentTime); sg.connect(bus); synthGainRef.current = sg;
-          // per-level gameplay MP3s (musketeer = L3/L5 original Mint beat, bluegrass = L2, pogues = L4): each has its own fader into the SAME music bus -> duck -> limiter
+          // per-level gameplay MP3s (wasp = L3 CC0 Race of the Wasp, punk = L5 CC0 Fast Cheerful Punk, bluegrass = L2, pogues = L4): each has its own fader into the SAME music bus -> duck -> limiter
           try {
             const rroot = rideRootRef.current;
             const rels = rroot ? (Array.from(rroot.querySelectorAll("audio")) as HTMLAudioElement[]) : [];
@@ -1024,7 +1027,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (!el) return;
       try { el.loop = true; const pr = el.play(); if (pr && typeof pr.catch === "function") pr.catch(() => { /* retried next tick */ }); } catch { /* retried next tick */ }
     };
-    const MODES: string[] = ["menu", "intro", "synth", "musketeer", "bluegrass", "pogues"];
+    const MODES: string[] = ["menu", "intro", "synth", "wasp", "punk", "bluegrass", "pogues"];
     const gainOf = (m: string): GainNode | null => m === "menu" ? (noirOkRef.current ? noirGainRef.current : null) : m === "intro" ? (introOkRef.current ? introGainRef.current : null) : m === "synth" ? synthGainRef.current : (rideRef.current[m] ? rideRef.current[m].g : null);
     const elOf = (m: string): HTMLAudioElement | null => m === "menu" ? (noirOkRef.current ? noirElRef.current : null) : m === "intro" ? (introOkRef.current ? introElRef.current : null) : m === "synth" ? null : (rideRef.current[m] ? rideRef.current[m].el : null);
     const id = window.setInterval(() => {
@@ -1063,7 +1066,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (isRide) {
         const k = gameRef.current.stage.bgm;
         const tr = rideRef.current[k];
-        wantMode = k === "musketeer" ? "musketeer" : k !== "synth" && tr && tr.ok ? k : "synth"; // Levels 3 and 5: Red Bright Hand pulled, no bed and no synth fallback
+        wantMode = (k === "wasp" || k === "punk") ? (tr && tr.ok ? k : k) : k !== "synth" && tr && tr.ok ? k : "synth"; // Levels 3 and 5: CC0 beds (17 Dec); if a bed fails to load the level stays quiet, no synth fallback
       }
       const OUT_S = BGM_SWITCH_S * 0.45;
       if (wantMode !== mode) {
@@ -1083,16 +1086,16 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         if (mode !== "menu" && mode !== "synth" && inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } } // each run's level track starts from the top
         if (inEl && inEl.paused) ensurePlaying(inEl);
         if (mode === "synth") { synthOn = true; step = 0; next = ac.currentTime + 0.05; }
-        fadeTo(inG, mode === "synth" ? SYNTH_FADER * loopsGain("bluegrass", false) : (mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN) * (mode === "menu" || mode === "intro" ? 1 : loopsGain(mode, false)), mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
+        fadeTo(inG, mode === "synth" ? SYNTH_FADER * loopsGain("bluegrass", false) : (mode === "punk" ? BGM_GAIN * l5Factor() : BGM_GAIN) * (mode === "menu" || mode === "intro" ? 1 : loopsGain(mode, false)), mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
       }
       // Level 5 (Chaos Street) only: the 12/21 instrumental fader follows the ride progress (whisper -> agreed volume). Levels 1-4 never enter this branch.
-      if (mode === "musketeer" && !pendingIn && isRide && inG && gameRef.current.stage.id === 5 && nowMs >= inAt + 300) {
+      if (mode === "punk" && !pendingIn && isRide && inG && gameRef.current.stage.id === 5 && nowMs >= inAt + 300) {
         const g5 = gameRef.current;
         if (g5 !== l5Game) { // Level 5 restarted / retried while the track kept running: start the track again from the top, quietly
           l5Game = g5;
           if (inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } }
         }
-        const goal = BGM_GAIN * l5BgmFactor(g5.py, g5.length) * loopsGain("musketeer", false);
+        const goal = BGM_GAIN * l5BgmFactor(g5.py, g5.length) * loopsGain("punk", false);
         const cur = inG.gain.value;
         if (Math.abs(goal - cur) > 0.0004) {
           const nowT = ac.currentTime;
@@ -1177,7 +1180,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           else {
             // comic overlap (rare, armed per line): a heckler / boss barges in over the line that is playing, on the second voice output; both play to the end
             if (voiceActiveRef.current && !voice2ActiveRef.current && !stingerActiveRef.current) {
-              const ov = D.pickOverlap(tn);
+              const ov = null as ReturnType<typeof D.pickOverlap>; void tn; // 17 Dec 2026 (Gavin): voice lines never overlap; one voice at a time
               if (ov && playVoice(ov.clip, ov.ch === "oldbo" ? VOICE_RATE : 1, ov.vol, true)) D.overlapStarted(ov, tn);
             }
             const nx = D.next(tn, g.py, voiceActiveRef.current || voice2ActiveRef.current);

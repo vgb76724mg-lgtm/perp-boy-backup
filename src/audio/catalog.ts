@@ -6,11 +6,14 @@ export interface AudioClip { id: string; src: string; label: string; }
 
 const clip = (file: string, id: string, label: string): AudioClip => ({ id, src: "/audio/" + file, label });
 
-/* Gameplay tracks, same order as RIDE_KEYS: musketeer, bluegrass, pogues. */
+/* Gameplay tracks, same order as RIDE_KEYS: wasp, bluegrass, pogues, punk.
+   17 Dec 2026: Level 3 = "Race of the Wasp" (OwlishMedia, CC0 1.0), Level 5 = "Fast Cheerful punk rock lo-fi" (annandistance, CC0 1.0).
+   Both trimmed to a seamless loop and matched to -15.2 LUFS like the other beds (loops level layer then applies its x0.8). */
 export const RIDE_CLIPS: AudioClip[] = [
-  { id: "musketeer", src: "", label: "Levels 3 and 5: no music bed (Red Bright Hand pulled, 15 Dec 2026)" },
+  clip("music_l3_race_of_the_wasp.mp3", "wasp", "Level 3 Race of the Wasp (CC0)"),
   clip("music_bluegrass_banjo_chase.mp3", "bluegrass", "Level 2 Bluegrass Banjo Chase"),
   clip("music_irish_pogues_punk.mp3", "pogues", "Level 4 Irish Pogues Punk"),
+  clip("music_l5_fast_cheerful_punk.mp3", "punk", "Level 5 Fast Cheerful Punk Rock (CC0)"),
 ];
 
 export const NOIR_CLIP = clip("music_dark_noir_bell.mp3", "noir", "Original Mint instrumental for title, menus, results and leaderboard");

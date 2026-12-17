@@ -5,7 +5,7 @@
 export const LOOPS_L2_LUFS = -15.2;
 export const LOOPS_CUT = 0.8; // -20 %
 export const LOOP_LUFS: Record<string, number> = {
-  bluegrass: -15.2, musketeer: -15.2, pogues: -15.2, mintbeat: -15.2,
+  bluegrass: -15.2, musketeer: -15.2, pogues: -15.2, mintbeat: -15.2, wasp: -15.3, punk: -15.4,
   paris_accordion: -15.4, paris_house_funk: -15.3, paris_anthem_rock: -15.2, paris_garage_punk: -14.6, paris_twilight_synth: -15.0,
 };
 // "musketeer" is the Paris ride key for music_track_1221_v2_vocals (-15.1 LUFS)
