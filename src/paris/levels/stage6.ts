@@ -32,7 +32,7 @@ export const stage6: StageConfig = {
     mailShift: [], canDY: 74, canX: [],
     bgm: "musketeer", stinger: false, lamps: true,
     sky: ["rgba(255,120,170,0.22)", "rgba(150,90,200,0.10)", "rgba(40,30,90,0.10)"],
-    intro: ["CHAMPS-ELYSEES: LA POSTE BOXES +250", "OUT OF PAPERS? GRAB STRING ONIONS!"],
+    intro: ["CHAMPS-ELYSEES: POSTE BOXES +250", "OUT OF PAPERS? GRAB STRING ONIONS!"],
     palette: {
       lawn: "#b9ab8e", lawnDark: "#a3967a", lawnLight: "#cbbd9f", dirt: "#6a5a3c", flowerA: "#e8202a", flowerB: "#ffffff",
       sidewalk: "#c8bfae", seam: "#8f8676", curb: "#ddd6c8", curbFace: "#7a7264", road: "#5a5048", roadSpeck: "#7a6e62", laneLine: "#f4f0e0",

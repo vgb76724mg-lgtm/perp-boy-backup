@@ -8,20 +8,11 @@ import AdSlot from "./AdSlot";
 import { cue, ensureParis } from "./parisAssets";
 import { ownerCfg, ownerCfgOn } from "../tune/ownerConfig";
 
-/** original frog (drawn here, no outside art): round green body, two eye bumps, a grin and folded legs */
-function Frog({ size = 34 }: { size?: number }) {
+/** Option A "flat-cap gaffer" frog head (17 Dec 2026 TM cleanup redraw), 3/4 view facing RIGHT = the direction it hops along the bar */
+function Frog({ size = 38 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" style={{ display: "block" }}>
-      <ellipse cx="20" cy="27" rx="15" ry="10" fill="#3fbf4a" stroke="#0b2a10" strokeWidth="2" />
-      <ellipse cx="7" cy="34" rx="6" ry="3" fill="#2f9e3a" stroke="#0b2a10" strokeWidth="1.5" />
-      <ellipse cx="33" cy="34" rx="6" ry="3" fill="#2f9e3a" stroke="#0b2a10" strokeWidth="1.5" />
-      <circle cx="12" cy="15" r="6" fill="#3fbf4a" stroke="#0b2a10" strokeWidth="2" />
-      <circle cx="28" cy="15" r="6" fill="#3fbf4a" stroke="#0b2a10" strokeWidth="2" />
-      <circle cx="12" cy="15" r="3.2" fill="#fff" /><circle cx="28" cy="15" r="3.2" fill="#fff" />
-      <circle cx="13" cy="15.5" r="1.6" fill="#111" /><circle cx="29" cy="15.5" r="1.6" fill="#111" />
-      <path d="M11 28 Q20 34 29 28" fill="none" stroke="#0b2a10" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="15" cy="24" r="1" fill="#ff8fa3" /><circle cx="25" cy="24" r="1" fill="#ff8fa3" />
-    </svg>
+    <img data-testid="frog-img" src="/assets/img/frog_a_rider.png" alt="" aria-hidden="true" draggable={false}
+      style={{ display: "block", height: size, width: "auto", pointerEvents: "none" }} />
   );
 }
 
@@ -62,7 +53,7 @@ export default function ParisLoading({ onDone, font }: { onDone: () => void; fon
           <div style={{ position: "absolute", left: 0, right: 0, bottom: 6, height: 14, borderRadius: 999, background: "#141824", border: "2px solid #4a5263", overflow: "hidden" }}>
             <div style={{ width: pct + "%", height: "100%", background: "linear-gradient(90deg, #1f8f3a, #49d65a)", transition: "width 0.25s" }} />
           </div>
-          <div data-testid="frog" style={{ position: "absolute", bottom: 14, left: "calc(" + pct + "% - " + (pct / 100) * 34 + "px)", transition: "left 0.25s", animation: "pbFrogHop 0.6s ease-in-out infinite" }}><Frog /></div>
+          <div data-testid="frog" style={{ position: "absolute", bottom: 4, left: "calc(" + pct + "% - " + (pct / 100) * 36 + "px)", transition: "left 0.25s", animation: "pbFrogHop 0.6s ease-in-out infinite" }}><Frog /></div>
           <div style={{ position: "absolute", right: 0, top: 0, fontSize: 11, fontWeight: 800, color: "#49d65a" }}>{pct}%</div>
         </div>
         {ownerCfgOn("advert.on") && <AdSlot />}

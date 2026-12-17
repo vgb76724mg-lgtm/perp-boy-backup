@@ -79,7 +79,7 @@ export interface Game {
   lots: Lot[]; cars: Car[]; mowers: Mower[]; oldMen: OldMan[]; manSeen: number; voiceQ: number[]; shoutQ: number[]; foilQ: Array<"told" | "wake">; fellaQ: number[]; dogs: Dog[]; grates: Spot[]; bricks: Spot[]; turds: Spot[]; barriers: Spot[]; bundles: Spot[]; cans: Spot[]; hz: Hz[]; pups: Pup[];
   flying: Paper[]; parts: Particle[]; pops: Popup[];
 }
-export interface Sprites { head: HTMLCanvasElement; dogSit: HTMLCanvasElement; dogA: HTMLCanvasElement; dogB: HTMLCanvasElement; men: HTMLCanvasElement[][]; }
+export interface Sprites { head: HTMLCanvasElement; headFront: HTMLCanvasElement; dogSit: HTMLCanvasElement; dogA: HTMLCanvasElement; dogB: HTMLCanvasElement; men: HTMLCanvasElement[][]; }
 export interface Drawable { k: number; f: () => void; }
 
 export function newGame(st: StageConfig): Game {
@@ -1446,6 +1446,34 @@ export function playSound(ac: AudioContext, n: SoundName): void {
 }
 
 /* ================= Sprites ================= */
+/* Frog head redraw (17 Dec 2026, TM cleanup): 100% original Option A "flat-cap gaffer" replaces the old pixel frog head.
+   head = rider view (3/4, looking forward-right along the ride; flips with the rider when he turns),
+   headFront = front view for the title screen, lives icons and leaderboard. Visual only: no audio touched.
+   Until the PNGs load, the old pixel head is drawn as the fallback. */
+type HeadArt = HTMLCanvasElement & { __frogArt?: boolean };
+function loadFrogArt(c: HTMLCanvasElement, src: string): void {
+  if (typeof Image === "undefined") return;
+  const img = new Image();
+  img.onload = (): void => {
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const x = c.getContext("2d"); if (!x) return;
+    x.clearRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0);
+    (c as HeadArt).__frogArt = true;
+  };
+  img.src = src;
+}
+function isFrogArt(c: HTMLCanvasElement): boolean { return !!(c as HeadArt).__frogArt; }
+/** draw the new head art fitted to height h, centred on cx, bottom edge at "bottom"; smoothing on only for this draw */
+function drawFrogArt(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, cx: number, bottom: number, h: number): void {
+  const w = h * img.width / img.height;
+  const sm = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, cx - w / 2, bottom - h, w, h);
+  ctx.imageSmoothingEnabled = sm;
+}
+const FROG_RIDER_H = 23;   // rider head height in game px (old pixel head box was 19 tall; mock-up was ~31, Gavin: "slightly big")
+const FROG_TITLE_H = 66;   // title head height (old box 61 tall, but the new portrait head is narrower)
+
 export const HEAD_PAL: Record<string, string> = {
   a: "#0e2812", b: "#58a038", c: "#8cc854", d: "#ffffff", e: "#000000", f: "#3a762c", g: "#d04c54", h: "#962c3c",
 };
@@ -1685,7 +1713,8 @@ export function buildMen(): HTMLCanvasElement[][] {
 }
 export function buildSprites(): Sprites {
   return {
-    head: makeSprite(HEAD_ROWS, HEAD_PAL),
+    head: (() => { const c = makeSprite(HEAD_ROWS, HEAD_PAL); loadFrogArt(c, "/assets/img/frog_a_rider.png"); return c; })(),
+    headFront: (() => { const c = makeSprite(HEAD_ROWS, HEAD_PAL); loadFrogArt(c, "/assets/img/frog_a_front.png"); return c; })(),
     dogSit: makeSprite(DOG_TOP.concat(["..B.B..B.B.."]), DOG_PAL),
     dogA: makeSprite(DOG_TOP.concat([".B...B..B..B"]), DOG_PAL),
     dogB: makeSprite(DOG_TOP.concat(["..B.B...B.B."]), DOG_PAL),
@@ -1858,7 +1887,7 @@ export function drawHouse(ctx: CanvasRenderingContext2D, cam: number, lot: Lot):
     const [tx, ty, tw, th] = screenRectY(cam, y0, -103, -88, 22, 29);
     ctx.fillStyle = "#d82020"; ctx.fillRect(tx, ty, tw, th);
     ctx.fillStyle = "#ffd23f"; ctx.font = "bold 6px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top";
-    ctx.fillText("SUN", tx + tw / 2, ty);
+    ctx.fillText("NEWS", tx + tw / 2, ty);
   }
   poly(ctx, [proj(HX0 - 6, y0 - 8, WH - 3, cam), proj(HX1 + 6, y0 - 8, WH - 3, cam), proj(HX1 + 6, ym, RH, cam), proj(HX0 - 6, ym, RH, cam)], s.roof);
   shingles(ctx, cam, HX0 - 6, HX1 + 6, y0 - 8, ym, WH - 3, RH, s.shingle);
@@ -2298,7 +2327,7 @@ export function drawRider(ctx: CanvasRenderingContext2D, sx: number, sy: number,
       ctx.translate(-3, -21); ctx.rotate(0.12 * R.tuckT); ctx.translate(3, 21);
       const M = ctx.getTransform(); const sx = Math.hypot(M.a, M.b), sy = Math.hypot(M.c, M.d); (window as unknown as Record<string, unknown>).__headDbg = { sx, sy, sk: (M.a * M.c + M.b * M.d) / (sx * sy || 1), rot: Math.atan2(M.b * Math.sign(M.a || 1), Math.abs(M.a)), w: 25 * sx, h: 19 * sy, thr: R.throwP, flip: R.flipS, ts: performance.now() }; // test hook: drawn head box
     }
-    ctx.drawImage(head, -12, -53, 25, 19);
+    if (isFrogArt(head)) drawFrogArt(ctx, head, 0.5, -33, FROG_RIDER_H); else ctx.drawImage(head, -12, -53, 25, 19);
     ctx.restore();
   });
   ctx.restore();
@@ -2364,7 +2393,7 @@ export function drawGround(ctx: CanvasRenderingContext2D, g: Game, cam: number):
       gq(ctx, cam, MAT_X0 + 1, MAT_X1 - 1, yL + MAT_Y0 + 1, yL + MAT_Y1 - 1, col);
       const c = proj((MAT_X0 + MAT_X1) / 2, yL + (MAT_Y0 + MAT_Y1) / 2, 0, cam);
       ctx.fillStyle = lot.matHit ? "#0a5a14" : "#c01818"; ctx.font = "bold 7px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(lot.matHit ? "100" : "SUN", Math.round(c[0]), Math.round(c[1]));
+      ctx.fillText(lot.matHit ? "100" : "NEWS", Math.round(c[0]), Math.round(c[1]));
     } else {
       gq(ctx, cam, MAT_X0, MAT_X1, yL + MAT_Y0, yL + MAT_Y1, "#3a3a40");
     }
@@ -2560,7 +2589,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: Game, spr: Sprites): v
   txt(ctx, fmt(g.score), 8, 16, "#ffd23f", 20, "left", "#3a2a00");
   txt(ctx, "BREAKAGE BONUS", W / 2 + 20, 4, "#ffd23f", 10, "center", "#3a2a00");
   txt(ctx, fmt(g.breakage), W / 2 + 20, 16, "#ffd23f", 20, "center", "#3a2a00");
-  for (let i = 0; i < g.lives; i++) ctx.drawImage(spr.head, 8 + i * 17, 40, 15, 11);
+  for (let i = 0; i < g.lives; i++) { if (isFrogArt(spr.headFront)) drawFrogArt(ctx, spr.headFront, 8 + i * 17 + 7.5, 52, 13); else ctx.drawImage(spr.headFront, 8 + i * 17, 40, 15, 11); }
   const n = g.papers;
   for (let i = 0; i < n; i++) {
     const col = i % 10;
@@ -2593,7 +2622,7 @@ export function drawStart(ctx: CanvasRenderingContext2D, g: Game, spr: Sprites, 
     return;
   }
   const bob = Math.round(Math.sin(t * 5) * 3);
-  ctx.drawImage(spr.head, W / 2 - 40, 98 + bob, 80, 61);
+  if (isFrogArt(spr.headFront)) drawFrogArt(ctx, spr.headFront, W / 2, 160 + bob, FROG_TITLE_H); else ctx.drawImage(spr.headFront, W / 2 - 40, 98 + bob, 80, 61);
   const st = g.stage;
   txt(ctx, "LEVEL " + st.id + ": " + st.name + "  (" + st.era + ")", W / 2, 176, "#ffd23f", 13, "center", "#3a2a00");
   txt(ctx, st.intro[0], W / 2, 198, "#ffb0b0", 10, "center");
@@ -2829,7 +2858,7 @@ export function drawBoardCard(ctx: CanvasRenderingContext2D, view: BoardView, ru
     }
     txt(ctx, RANK_LABELS[i], bx + 12, ry, col, 11);
     if (e.you) {
-      if (spr) ctx.drawImage(spr.head, bx + 54, ry, 15, 11);
+      if (spr) { if (isFrogArt(spr.headFront)) drawFrogArt(ctx, spr.headFront, bx + 54 + 7.5, ry + 12, 13); else ctx.drawImage(spr.headFront, bx + 54, ry, 15, 11); }
       txt(ctx, e.name, bx + 74, ry, col, 11);
     } else {
       txt(ctx, e.name, bx + 54, ry, col, 11);

@@ -620,7 +620,7 @@ function legs(x,y,t,crazy,col,skate){
 function drawEnt(e){
   const x=toX(e.u),y=toSY(e.y),t=e.t;
   switch(e.k){
-  case 'postbox':{shadow(x,y,13);ctx.fillStyle='#ffd400';ctx.strokeStyle='#0a0618';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(x-11,y-34,22,34,4);ctx.fill();ctx.stroke();ctx.fillStyle='#1a3aa0';ctx.fillRect(x-7,y-26,14,3);ctx.fillStyle='#0a0618';ctx.fillRect(x-8,y-20,16,3);fitTxt('LA POSTE',x,y-6,6,20,'#1a3aa0');
+  case 'postbox':{shadow(x,y,13);ctx.fillStyle='#ffd400';ctx.strokeStyle='#0a0618';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(x-11,y-34,22,34,4);ctx.fill();ctx.stroke();ctx.fillStyle='#1a3aa0';ctx.fillRect(x-7,y-26,14,3);ctx.fillStyle='#0a0618';ctx.fillRect(x-8,y-20,16,3);fitTxt('POSTE',x,y-6,6,20,'#1a3aa0');
     if(e.hit){ctx.fillStyle='#f4f0e8';ctx.fillRect(x-6,y-23,12,4);if(e.t<1){txt('✓',x,y-38-e.t*20,14,'#7dff7d','#0a0618')}}break}
   case 'kiosk':{shadow(x,y,18);ctx.fillStyle='#1f5a3a';ctx.strokeStyle='#0a0618';ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(x-16,y-40,32,40,5);ctx.fill();ctx.stroke();ctx.fillStyle='#2f7a50';ctx.beginPath();ctx.moveTo(x-19,y-40);ctx.lineTo(x,y-54);ctx.lineTo(x+19,y-40);ctx.fill();ctx.stroke();
     ctx.fillStyle='#f4f0e8';ctx.fillRect(x-11,y-30,9,11);ctx.fillRect(x+2,y-30,9,11);ctx.fillStyle='#c8102e';ctx.fillRect(x-11,y-30,9,2);fitTxt('JOURNAUX',x,y-4,6,28,'#ffe08a');if(e.hit&&e.t<1)txt('✓',x,y-58-e.t*20,14,'#7dff7d','#0a0618');break}
