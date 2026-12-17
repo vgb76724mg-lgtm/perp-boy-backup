@@ -11,7 +11,7 @@ import type {
 } from "./types";
 import type { Pup } from "../npcs/pavementPup";
 import { spawnPups, updatePups, drawPup, paperHitsPup } from "../npcs/pavementPup";
-import { streetCastAdd } from "../street/streetCast"; // STREET CAST layer (decoration only, owner dials)
+import { streetCastAdd, streetVanHit } from "../street/streetCast"; // STREET CAST layer (decoration only, owner dials)
 import { swapSprite } from "../spriteSwap"; // PREVIEW sprite swap registry (drop-in replacements)
 import { KAREN_ROTATE, paperHitsKaren } from "../npcs/karen";
 import { rollBritish } from "../npcs/parade";
@@ -439,6 +439,7 @@ export function update(g: Game, inp: Input, dt: number, sfx: (n: SoundName) => v
     }
     if (g.invuln <= 0) {
       for (const c of g.cars) if (c.active && Math.abs(g.px - c.x) < 14 && Math.abs(g.py - c.y) < 24) crash(g, sfx);
+      if (streetVanHit(g)) crash(g, sfx); // SOLID GREEN T4 VAN on The Avenue driveway (src/street)
       for (const m of g.mowers) if (Math.abs(g.px - m.x) < 10 && Math.abs(g.py - m.y) < 9) crash(g, sfx);
       for (const o of g.oldMen) {
         if (!BO_HELD.has(o) && o.stun <= 0 && Math.abs(g.px - o.x) < 9 && Math.abs(g.py - o.y) < 9) {
@@ -2482,7 +2483,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
     add(196, yy, () => drawTree(ctx, cam, 196, yy, pal));
     add(180, yy + 80, () => drawBush(ctx, cam, 180, yy + 80, pal));
   }
-  for (const c of g.cans) if (vis(c.y)) add(c.x, c.y, () => drawCan(ctx, cam, c));
+  for (const c of g.cans) if (vis(c.y) && !(c as { scHide?: boolean }).scHide) add(c.x, c.y, () => drawCan(ctx, cam, c)); // scHide: bin cleared off an Avenue van driveway
   for (const h of g.hz) if (vis(h.y)) add(h.x, h.y, () => drawHazard(ctx, cam, h, t, g.stage.id));
   streetCastAdd(ctx, g, cam, t, ph === "paused", add, (l) => HOUSE_STYLES[l.kind as HouseKind].garage); // STREET CAST layer (src/street): upgraded walkers, shuffle-bag, The Avenue cast
   const lamps: number[] = [];

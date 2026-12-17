@@ -54,6 +54,7 @@ export const DIALS: DialDef[] = [
   // street cast layer (src/street): upgraded caricature walkers on a shuffle-bag rotation, Mk 1 L1-5 only, decoration only (no collisions)
   { id: "street.on", label: "Street cast layer on (upgraded walkers, shuffle-bag)", group: "street", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
   { id: "street.density", label: "Street cast: walkers on screen", group: "street", min: 0, max: 8, step: 1, unit: "", def: 3 },
+  { id: "street.laneX", label: "Street walkers lane offset (0 = centre of the grey pavement, + right / - left)", group: "street", min: -80, max: 15, step: 1, unit: "", def: 0 },
   { id: "street.fairyGip", label: "Rah-rah fairy dog-turd footprints + Gip! gag", group: "street", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
   { id: "street.footprintS", label: "Fairy footprints fade after", group: "street", min: 5, max: 60, step: 1, unit: " s", def: 25 },
   // THE AVENUE cast preset (Gavin t1935u "These sprites are for the Avenue!"): isolated from the regular rotation and from Paris

@@ -24,7 +24,7 @@ export const CAST_SHEETS: Record<string, CastSheet> = {
   "lad_stick": {"fw": 43, "fh": 112, "ax": 21.5, "ay": 110.5, "adv": 2.24, "src": 448},
   "lad_curly": {"fw": 53, "fh": 112, "ax": 26.5, "ay": 110.5, "adv": 2.24, "src": 448},
   "lad_fireworks": {"fw": 54, "fh": 112, "ax": 27.0, "ay": 110.5, "adv": 2.24, "src": 448},
-  "alice_chair": {"fw": 76, "fh": 112, "ax": 37.75, "ay": 110.5, "adv": 2.5, "src": 448},
+  "alice_chair": {"fw": 74, "fh": 112, "ax": 37.0, "ay": 110.5, "adv": 2.5, "src": 448},
   "alice_wave": {"fw": 65, "fh": 112, "ax": 32.25, "ay": 110.0, "adv": 2.5, "src": 448},
   "itch": {"fw": 89, "fh": 73, "ax": 44.4, "ay": 71.7, "adv": 2.682, "src": 731},
   "van": {"fw": 203, "fh": 175, "ax": 101.5, "ay": 173, "adv": 0, "src": 584, "frames": 1},

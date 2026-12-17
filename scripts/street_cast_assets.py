@@ -34,7 +34,7 @@ SPECS = [
   ("lad_stick", "family_pack_v2/family_pack_v2_frames.json", "lad_stick_v2", "family_pack_v2/frames/lad_stick_v2_%02d.png", PEOPLE),
   ("lad_curly", "family_pack_v2/family_pack_v2_frames.json", "lad_curly_v2", "family_pack_v2/frames/lad_curly_v2_%02d.png", PEOPLE),
   ("lad_fireworks", "family_pack_v2/family_pack_v2_frames.json", "lad_fireworks_v2", "family_pack_v2/frames/lad_fireworks_v2_%02d.png", PEOPLE),
-  ("alice_chair", "family_pack/family_pack_frames.json", "mum_chair", "family_pack/frames/mum_chair_%02d.png", PEOPLE),
+  ("alice_chair", "family_pack_v2/family_pack_v2_frames.json", "alice_chair_v2", "family_pack_v2/frames/alice_chair_v2_%02d.png", PEOPLE),  # Alice v2 bolder ink (t1952u)
   ("alice_wave", "mum/mum_frames.json", "alice_waving_v2", "mum/frames/alice_waving_v2_%02d.png", PEOPLE),
 ]
 man = {}

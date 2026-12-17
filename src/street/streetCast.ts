@@ -13,7 +13,9 @@ import { AX, AY, DX, DY, W, H } from "../game/types";
 type Ctx = CanvasRenderingContext2D;
 type Add = (x: number, y: number, f: () => void) => void;
 interface LotLike { yL: number; kind: string }
-interface GameLike { py: number; length: number; stage: { id: number }; lots: LotLike[] }
+interface CanLike { x: number; y: number; taken?: boolean; scHide?: boolean }
+interface HzLike { kind: string; x: number; y: number; scMoved?: boolean }
+interface GameLike { py: number; length: number; stage: { id: number }; lots: LotLike[]; cans?: CanLike[]; hz?: HzLike[] }
 
 const P = (x: number, y: number, h: number, cam: number): [number, number] => [AX + x + (y - cam) * DX, AY + (y - cam) * DY - h];
 
@@ -98,7 +100,11 @@ interface St { g: object; lap: number; bag: ShuffleBag; aveBag: ShuffleBag; ws: 
 let cur: St | null = null;
 let lapNo = 0;
 const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
-const laneX = (): number => rnd(-70, -52);
+/* PAVEMENT LINE (Gavin t1980u: "the new sprites are not on our pavement .. 10-14 mm to the right").
+   The left grey pavement is world x 0..30 (kerb at 30..34), so its centre is x 15; the old garden lane was x -70..-52.
+   Owner dial "street.laneX" = lane offset from that centre (world units, + = right), default 0. */
+const PAVEMENT_CX = 15;
+const laneX = (): number => PAVEMENT_CX + ownerCfg("street.laneX", 0) + rnd(-7, 7);
 
 function newLap(g: GameLike & object, hasGarage: (l: LotLike) => boolean): St {
   lapNo += 1;
@@ -122,7 +128,7 @@ function spawn(st: St, v: string, ave: boolean, y: number, dir: number): Walker 
   if (v === "fairy") { w.turdY = y + dir * rnd(35, 70); w.stepped = false; w.lastFoot = 0; w.side = 1; }
   if (v === "tiggy") {
     const names = ["lad_stick", "lad_curly", "lad_fireworks"];
-    w.lads = names.map((n, i) => ({ v: n, x: -62 + (i - 1) * 8, y: y + (i - 1) * 18, dist: rnd(0, 40), fl: false, tig: 0 }));
+    w.lads = names.map((n, i) => ({ v: n, x: PAVEMENT_CX + ownerCfg("street.laneX", 0) - 1 + (i - 1) * 8, y: y + (i - 1) * 18, dist: rnd(0, 40), fl: false, tig: 0 }));
     w.it = Math.floor(Math.random() * 3); w.spd = 9;
   }
   if (v === "alice_itch") w.dog = { x: w.x + 6, y: y + dir * 22, dist: 0 };
@@ -197,7 +203,7 @@ function tiggy(w: Walker, dt: number): void {
     else { const d = Math.max(1, Math.hypot(l.x - it.x, l.y - it.y)); vx = (l.x - it.x) / d + Math.sin(w.t * 2 + i) * 0.6; vy = (l.y - it.y) / d + Math.cos(w.t * 1.7 + i) * 0.4; const m = Math.max(0.01, Math.hypot(vx, vy)); vx /= m; vy /= m; }
     const frozen = i === w.it && l.tig > 0; // the new "it" counts to three before chasing
     const sp = frozen ? 0 : (i === w.it ? 44 : 40) * dt;
-    l.x = Math.min(-48, Math.max(-78, l.x + vx * sp)); l.y = Math.min(w.y + 55, Math.max(w.y - 55, l.y + vy * sp));
+    const lc = PAVEMENT_CX + ownerCfg("street.laneX", 0); l.x = Math.min(lc + 11, Math.max(lc - 13, l.x + vx * sp)); l.y = Math.min(w.y + 55, Math.max(w.y - 55, l.y + vy * sp));
     l.dist += sp; const sdx = vx + vy * DX; if (Math.abs(sdx) > 0.15) l.fl = sdx < 0;
   });
   if (tgt >= 0 && bd < 7 && w.t - (w.lastTig ?? -9) > 3.5) { L[tgt].tig = 1.2; w.it = tgt; w.lastTig = w.t; const ww = window as unknown as { __pbTigs?: number }; ww.__pbTigs = (ww.__pbTigs || 0) + 1; }
@@ -209,10 +215,28 @@ function vanDraw(ctx: Ctx, cam: number, yL: number): void {
   drawFrame(ctx, "van", 0, p[0], p[1], true);
 }
 
+/* SOLID GREEN T4 VAN (Gavin t1958u): riding into the parked Avenue van is a normal crash, like a parked car.
+   Van centre (-26, yL + 106); hit box about +-15 in x and +-26 in y around the drawn van body. */
+export const VAN_POS = { x: -26, dy: 106, hx: 15, hy: 26 };
+const vanLots = (g: object): number[] => (cur && cur.g === g && cur.ave && ownerCfgOn("avenue.on") && ownerCfgOn("avenue.driveway")) ? cur.scenes.filter((s) => s.kind === "driveway").map((s) => s.yL) : [];
+/** true when the rider overlaps a parked Avenue van (the engine then calls crash()). */
+export function streetVanHit(g: { px: number; py: number }): boolean {
+  return vanLots(g).some((yL) => Math.abs(g.px - VAN_POS.x) < VAN_POS.hx && Math.abs(g.py - (yL + VAN_POS.dy)) < VAN_POS.hy);
+}
+/** clean drive: the silver bins (cans) standing on an Avenue van driveway are hidden and made harmless for this lap. */
+function clearDrives(g: GameLike): void {
+  const ys = vanLots(g); if (!ys.length) return;
+  for (const cn of g.cans || []) {
+    if (cn.scHide) { cn.taken = true; continue; }
+    if (ys.some((yL) => cn.y > yL + 40 && cn.y < yL + 150 && cn.x > -55 && cn.x < 0)) { cn.scHide = true; cn.taken = true; }
+  }
+}
+
 /** THE ONE ENGINE HOOK: called from render() once per frame with the depth-sorted add(). Mk 1 only. */
 export function streetCastAdd(ctx: Ctx, g: GameLike & object, cam: number, t: number, paused: boolean, add: Add, hasGarage: (l: LotLike) => boolean): void {
   if (!ownerCfgOn("street.on") && !ownerCfgOn("avenue.on")) return;
   if (!cur || cur.g !== g || g.py < cur.lastPy - 200) cur = newLap(g, hasGarage);
+  clearDrives(g);
   const st = cur; st.lastPy = g.py;
   const dt = st.last < 0 ? 0 : Math.min(0.1, Math.max(0, t - st.last)); st.last = t;
   if (!paused) update(st, g, cam, dt);
