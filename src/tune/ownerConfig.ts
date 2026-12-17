@@ -5,7 +5,27 @@
    added, swapped or removed without touching any other layer. Owner changes come from the PIN-protected Tools dock and are
    saved on THIS device only (localStorage). Players never see this; with no override every dial returns its baked default.
    Adding a dial later = one new line in DIALS (or fill a spare slot) + read it where it is used. No refactor needed. */
-export type DialGroup = "loading" | "preload" | "advert" | "voice" | "levels" | "sprites" | "spare";
+export type DialGroup = "loading" | "preload" | "advert" | "voice" | "levels" | "sprites" | "street" | "avenue" | "voiceSlots" | "spare";
+
+/* PER-SPRITE VOICE SLOTS (17 Dec 2026, Gavin t1906u / t1909u): one isolated on/off switch + one max-plays-per-lap dial per character,
+   behind the owner PIN. "chars" = the voice director's character keys (Mk 1 + Paris) that belong to the slot. A new character plugs in by
+   filling a spare slot's chars (or adding one line here); the director reads ONLY these dials, so no other code changes.
+   Defaults never tighten today's pacing (the per-lap no-repeat rule and cooldowns still apply on top). */
+export interface VoiceSlot { id: string; label: string; chars: string[]; max: number; spare?: boolean }
+export const VOICE_SLOTS: VoiceSlot[] = [
+  { id: "bo", label: "Bo (Old Bo / Bo By-then)", chars: ["oldbo", "bo"], max: 12 },
+  { id: "karen", label: "Karen", chars: ["karen"], max: 3 },
+  { id: "tinfoil", label: "Tinfoil Guy", chars: ["tinfoil"], max: 4 },
+  { id: "gav_itch", label: "Gav / Itch", chars: ["gav", "itch"], max: 8 },
+  { id: "kim", label: "Kim", chars: ["kim"], max: 3 },
+  { id: "prichard", label: "Prichard", chars: ["prichard"], max: 3 },
+  { id: "fairy_gip", label: "Fairy dog-turd \"Gip!\" reactions", chars: ["fairy_gip"], max: 4 },
+  ...[1, 2, 3, 4].map((n): VoiceSlot => ({ id: "spare" + n, label: "Spare voice slot " + n + " (future sprite)", chars: [], max: 3, spare: true })),
+];
+const SLOT_OF = new Map<string, string>();
+for (const v of VOICE_SLOTS) for (const c of v.chars) SLOT_OF.set(c, v.id);
+/** voice slot id for a director character key (undefined = not slotted, no extra gate) */
+export function voiceSlotOf(ch: string): string | undefined { return SLOT_OF.get(ch); }
 export interface DialDef { id: string; label: string; group: DialGroup; min: number; max: number; step: number; unit: string; def: number; toggle?: boolean; spare?: boolean }
 
 export const DIALS: DialDef[] = [
@@ -28,9 +48,26 @@ export const DIALS: DialDef[] = [
   { id: "levels.glassDb", label: "Glass-smash SFX level (Levels 3 and 5)", group: "levels", min: -12, max: 6, step: 0.5, unit: " dB", def: 0 },
   { id: "levels.glassOn", label: "Glass-smash SFX on (Levels 3 and 5)", group: "levels", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
   // sprite dials (future sprite adjuster plugs in here; defaults = no change)
-  { id: "sprites.scale", label: "Sprite scale (future)", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
-  { id: "sprites.speed", label: "Sprite walk speed (future)", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
-  { id: "sprites.spawn", label: "Sprite spawn rate (future)", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
+  { id: "sprites.scale", label: "Street cast sprite scale", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
+  { id: "sprites.speed", label: "Street cast walk speed", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
+  { id: "sprites.spawn", label: "Street cast spawn rate", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
+  // street cast layer (src/street): upgraded caricature walkers on a shuffle-bag rotation, Mk 1 L1-5 only, decoration only (no collisions)
+  { id: "street.on", label: "Street cast layer on (upgraded walkers, shuffle-bag)", group: "street", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "street.density", label: "Street cast: walkers on screen", group: "street", min: 0, max: 8, step: 1, unit: "", def: 3 },
+  { id: "street.fairyGip", label: "Rah-rah fairy dog-turd footprints + Gip! gag", group: "street", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "street.footprintS", label: "Fairy footprints fade after", group: "street", min: 5, max: 60, step: 1, unit: " s", def: 25 },
+  // THE AVENUE cast preset (Gavin t1935u "These sprites are for the Avenue!"): isolated from the regular rotation and from Paris
+  { id: "avenue.on", label: "The Avenue cast on (Alice, tiggy lads, Plasterer Gav, Itch, green T4 van)", group: "avenue", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "avenue.level", label: "The Avenue cast shows on Mk 1 level", group: "avenue", min: 1, max: 5, step: 1, unit: "", def: 1 },
+  { id: "avenue.only", label: "Avenue preview: Avenue cast only (hide regular walkers there)", group: "avenue", min: 0, max: 1, step: 1, unit: "", def: 0, toggle: true },
+  { id: "avenue.driveway", label: "Driveway: green T4 van + Plasterer Gav + Itch", group: "avenue", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "avenue.alice", label: "Busy Alice (garden chair, dustpan walk, dog walk with Itch)", group: "avenue", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "avenue.tiggy", label: "Cheeky lads playing tiggy", group: "avenue", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  // per-sprite voice slots (see VOICE_SLOTS): on/off + max plays per lap
+  ...VOICE_SLOTS.flatMap((v): DialDef[] => [
+    { id: "vslot." + v.id + ".on", label: v.label + ": voice on", group: "voiceSlots", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true, spare: v.spare },
+    { id: "vslot." + v.id + ".max", label: v.label + ": max plays per lap", group: "voiceSlots", min: 0, max: 20, step: 1, unit: "", def: v.max, spare: v.spare },
+  ]),
   // spare blank trip-line slots: unwired, ready to be named and read by a future layer
   ...[1, 2, 3, 4, 5, 6].map((n) => ({ id: "spare." + n, label: "Spare trip-line " + n + " (not wired)", group: "spare" as DialGroup, min: 0, max: 100, step: 1, unit: "", def: 0, spare: true })),
 ];

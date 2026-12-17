@@ -1,7 +1,7 @@
 import { chatterMul, levelGap, overlapChance, overlapMinLinesBetween } from "./voiceTune";
 import { effective, levelMarkers, stopMarkerLoop } from "../triggers/markers";
 import type { EffMarker, LevelMarkers } from "../triggers/markers";
-import { ownerCfg } from "../tune/ownerConfig";
+import { ownerCfg, voiceSlotOf } from "../tune/ownerConfig";
 /* =====================================================================
    VOICE DIRECTOR (shared by Mk 1 L1-5 and Paris L6-10). "Fishing bait" voice lines:
    - every engine voice queue (old guys, Karens, Tinfoil, French cast, Bo, Gav...) only REQUESTS a line here;
@@ -190,7 +190,7 @@ export class VoiceDirector {
   level(lvl: number, len: number): void {
     this.lvl = lvl; this.len = Math.max(400, len); this.bigUsed = 0; this.lastBigPy = -1e9; this.heard.clear();
     this.pending = []; this.ovPlan = null; this.prevLives = -1; this.prevDel = -1; this.started = false; this.passed = new WeakSet<object>();
-    this.lvlStartAt = -1; this.lapSaid.clear(); this.mk = levelMarkers(lvl); this.mkFired.clear(); this.mkHz.clear(); this.starts = []; stopMarkerLoop();
+    this.lvlStartAt = -1; this.lapSaid.clear(); this.slotPlays.clear(); this.lapShuffle(); this.mk = levelMarkers(lvl); this.mkFired.clear(); this.mkHz.clear(); this.starts = []; stopMarkerLoop();
   }
   /** owner per-level gap x player chatter multiplier, read live so a Settings change applies straight away */
   get lvlGap(): number { const gi = w2i(this.w, this.lvl); return levelGap(this.w === "mk1" ? gi + 1 : gi + 6) * chatterMul(); }
@@ -203,6 +203,7 @@ export class VoiceDirector {
     const ch = o.ch || (o.clip !== undefined ? this.byClip.get(o.clip) : undefined);
     if (!ch) return;
     const d = this.cast[ch]; if (!d) return;
+    if (!this.slotOk(ch)) { const w = window as unknown as { __pbSlotBlocked?: number }; w.__pbSlotBlocked = (w.__pbSlotBlocked || 0) + 1; return; } // per-sprite PIN switch / max-per-lap dial
     if (ch === "karen" && fascistKeep(this.w, this.lvl) < 1 && Math.random() >= fascistKeep(this.w, this.lvl)) {
       const w = window as unknown as { __pbFascistThinned?: number }; w.__pbFascistThinned = (w.__pbFascistThinned || 0) + 1; return;
     }
@@ -287,7 +288,7 @@ export class VoiceDirector {
   }
   /** the overlap line really started on lane 2 */
   overlapStarted(r: VReq, now: number): void {
-    this.ovActive = true; this.sinceOv = 0; this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch); this.starts.push(now); this.lapSaid.add(this.lapKey(r.ch, r.clip));
+    this.slotCount(r.ch); this.ovActive = true; this.sinceOv = 0; this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch); this.starts.push(now); this.lapSaid.add(this.lapKey(r.ch, r.clip));
     const L: VLog = { ov: true, t: Math.round(now), w: this.w, lvl: this.lvl, ch: r.ch, clip: r.clip, file: this.files[r.clip] || "?", trig: r.trig, prio: r.prio };
     const win = window as unknown as { __pbVoiceLog?: VLog[] };
     (win.__pbVoiceLog = win.__pbVoiceLog || []).push(L);
@@ -307,6 +308,7 @@ export class VoiceDirector {
       if (sinceEnd < DIRECTOR.BREATH_S) return false;
       if (sinceStart < Math.max(this.lvlGap, (p.prio === 2 ? DIRECTOR.GAP_BOSS_S : DIRECTOR.GAP_S) * this.baseGapMul)) return false;
       const d = this.cast[p.ch];
+      if (!this.slotOk(p.ch)) return false;
       if (now - (this.lastAt.get(p.ch) ?? -1e9) < d.cd * 1000) return false;
       if (isBo(p.ch) && now - (this.lastAt.get(p.ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000 && !this.streetQuiet(now)) return false;
       if (p.prio === 1 && (this.bigUsed >= this.budget() + 2 || py - this.lastBigPy < spread)) return false;
@@ -325,7 +327,7 @@ export class VoiceDirector {
   }
   /** the line really started (playVoice returned true) */
   started_(r: VReq, now: number, py: number): void {
-    this.lastStart = now; this.curStart = now; this.curPrio = r.prio; this.busy = true;
+    this.slotCount(r.ch); this.lastStart = now; this.curStart = now; this.curPrio = r.prio; this.busy = true;
     this.lastAt.set(r.ch, now); this.lastLine.set(r.ch, r.clip); this.heard.add(r.ch); this.lapSaid.add(this.lapKey(r.ch, r.clip));
     if (r.prio >= 1 && !r.chain) { this.bigUsed += 1; if (r.prio === 1) this.lastBigPy = py; }
     const L: VLog = { t: Math.round(now), w: this.w, lvl: this.lvl, ch: r.ch, clip: r.clip, file: this.files[r.clip] || "?", trig: r.trig, prio: r.prio };
@@ -344,6 +346,22 @@ export class VoiceDirector {
      Karen's three "FASCIST!" takes all say the same word, so Karen shouts FASCIST! at most once per lap. A request whose line was already heard
      this lap is dropped silently (never queued). Paris (Mk 2) is unchanged. Reset on every new level / restart. */
   lapSaid = new Set<string>();
+  /* PER-SPRITE VOICE SLOTS (17 Dec 2026): owner on/off switch + max plays per lap for each character slot (src/tune/ownerConfig VOICE_SLOTS). */
+  slotPlays = new Map<string, number>();
+  slotOk(ch: string): boolean {
+    const sl = voiceSlotOf(ch); if (!sl) return true;
+    if (ownerCfg("vslot." + sl + ".on", 1) < 0.5) return false;
+    return (this.slotPlays.get(sl) || 0) < ownerCfg("vslot." + sl + ".max", 99);
+  }
+  slotCount(ch: string): void { const sl = voiceSlotOf(ch); if (sl) this.slotPlays.set(sl, (this.slotPlays.get(sl) || 0) + 1); }
+  /** LAP SHUFFLE (Gavin t1922u): every new lap reshuffles each character's remaining line bag (and Old Bo's statement bag),
+      still never starting on the line just heard. */
+  lapShuffle(): void {
+    const mix = (a: number[]): void => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } };
+    for (const [ch, bag] of this.bags) { mix(bag); const last = this.lastLine.get(ch); if (bag.length > 1 && bag[0] === last) { const t = bag[0]; bag[0] = bag[1]; bag[1] = t; } }
+    mix(this.oldboBag); if (this.oldboBag.length > 1 && this.oldboBag[0] === this.oldboLast) { const t = this.oldboBag[0]; this.oldboBag[0] = this.oldboBag[1]; this.oldboBag[1] = t; }
+    const w = window as unknown as { __pbLapShuffles?: number }; w.__pbLapShuffles = (w.__pbLapShuffles || 0) + 1;
+  }
   lapKey(ch: string, clip: number): string { return ch === "oldbo" ? "oldbo:" + (clip % 6) : ch === "karen" ? "karen:fascist" : ch + ":" + clip; }
   lapRepeat(ch: string, clip: number): boolean {
     if (this.w !== "mk1") return false;

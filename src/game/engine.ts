@@ -11,6 +11,7 @@ import type {
 } from "./types";
 import type { Pup } from "../npcs/pavementPup";
 import { spawnPups, updatePups, drawPup, paperHitsPup } from "../npcs/pavementPup";
+import { streetCastAdd } from "../street/streetCast"; // STREET CAST layer (decoration only, owner dials)
 import { swapSprite } from "../spriteSwap"; // PREVIEW sprite swap registry (drop-in replacements)
 import { KAREN_ROTATE, paperHitsKaren } from "../npcs/karen";
 import { rollBritish } from "../npcs/parade";
@@ -2483,6 +2484,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
   }
   for (const c of g.cans) if (vis(c.y)) add(c.x, c.y, () => drawCan(ctx, cam, c));
   for (const h of g.hz) if (vis(h.y)) add(h.x, h.y, () => drawHazard(ctx, cam, h, t, g.stage.id));
+  streetCastAdd(ctx, g, cam, t, ph === "paused", add, (l) => HOUSE_STYLES[l.kind as HouseKind].garage); // STREET CAST layer (src/street): upgraded walkers, shuffle-bag, The Avenue cast
   const lamps: number[] = [];
   for (let y = Math.floor((cam - 100) / 200) * 200 + 90; y < cam + 700; y += 200) { const ly = y; lamps.push(ly); add(150, ly, () => drawStreetLamp(ctx, cam, 150, ly)); }
   for (const br of g.bricks) if (vis(br.y)) add(br.x, br.y, () => drawBrick(ctx, cam, br));
