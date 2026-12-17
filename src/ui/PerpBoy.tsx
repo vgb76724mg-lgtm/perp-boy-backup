@@ -14,6 +14,7 @@ import { VoiceDirector } from "../audio/director";
 import { voiceGainMul, musicDuckGain, sfxDipGain } from "../audio/voiceTune";
 import VoiceChatterSetting from "../audio/VoiceChatterSetting";
 import { CrowdLoopsLayer } from "../audio/crowdLoops";
+import { dbGain, ownerCfg } from "../tune/ownerConfig";
 import { loopsGain } from "../audio/loopsLevel";
 import OwnerVoiceTuning from "../audio/OwnerVoiceTuning";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX } from "../audio/catalog";
@@ -587,7 +588,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           voiceGainRef.current = vg;
           // 12/21 stinger deck (its own "turntable"): separate gain so a voice can duck the stinger without touching the voices
           const stingerDeck = ac.createGain();
-          stingerDeck.gain.setValueAtTime(STINGER_GAIN, ac.currentTime);
+          stingerDeck.gain.setValueAtTime(STINGER_GAIN * dbGain(ownerCfg("levels.stingerDb")), ac.currentTime);
           stingerDeck.connect(lim);
           stingerGainRef.current = stingerDeck;
           const hp = ac.createBiquadFilter();
@@ -728,7 +729,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const duckStinger = useCallback((under: boolean): void => {
     const ac = audioRef.current; const stingerDeck = stingerGainRef.current;
     if (!ac || !stingerDeck || !stingerActiveRef.current) return;
-    try { const now = ac.currentTime; stingerDeck.gain.cancelScheduledValues(now); stingerDeck.gain.setValueAtTime(stingerDeck.gain.value, now); stingerDeck.gain.linearRampToValueAtTime(STINGER_GAIN * (under ? musicDuckGain() : 1), now + (under ? STINGER_DUCK_IN_S : STINGER_DUCK_OUT_S)); } catch { /* audio unavailable */ }
+    try { const now = ac.currentTime; stingerDeck.gain.cancelScheduledValues(now); stingerDeck.gain.setValueAtTime(stingerDeck.gain.value, now); stingerDeck.gain.linearRampToValueAtTime(STINGER_GAIN * dbGain(ownerCfg("levels.stingerDb")) * (under ? musicDuckGain() : 1), now + (under ? STINGER_DUCK_IN_S : STINGER_DUCK_OUT_S)); } catch { /* audio unavailable */ }
   }, []);
   const stopVoice = useCallback((hard: boolean = true): void => {
     if (!hard) {
@@ -814,7 +815,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         if (!el.paused && !el.ended && el.currentTime > lastT + 0.01) { lastT = el.currentTime; window.setTimeout(watch, 1500); return; }
         finish();
       };
-      window.setTimeout(watch, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500);
+      window.setTimeout(watch, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + ownerCfg("voice.watchdogGraceMs", 1500));
       return true;
     } catch {
       finish();
@@ -1198,7 +1199,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               const srcNode = voiceSrcRef.current.get(sel);
               if (srcNode && stingerDeck) { try { srcNode.disconnect(); srcNode.connect(stingerDeck); } catch { /* default output */ } }
               const voiceNow = voiceActiveRef.current || voice2ActiveRef.current;
-              if (ac && stingerDeck) stingerDeck.gain.setValueAtTime(STINGER_GAIN * (voiceNow ? musicDuckGain() : 1), ac.currentTime);
+              if (ac && stingerDeck) stingerDeck.gain.setValueAtTime(STINGER_GAIN * dbGain(ownerCfg("levels.stingerDb")) * (voiceNow ? musicDuckGain() : 1), ac.currentTime);
               sel.muted = false;
               sel.currentTime = 0;
               stingerActiveRef.current = true; // own deck: the stinger is NOT a voice and never blocks one

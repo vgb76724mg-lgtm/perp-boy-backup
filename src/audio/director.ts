@@ -1,6 +1,7 @@
 import { chatterMul, levelGap, overlapChance, overlapMinLinesBetween } from "./voiceTune";
 import { effective, levelMarkers, stopMarkerLoop } from "../triggers/markers";
 import type { EffMarker, LevelMarkers } from "../triggers/markers";
+import { ownerCfg } from "../tune/ownerConfig";
 /* =====================================================================
    VOICE DIRECTOR (shared by Mk 1 L1-5 and Paris L6-10). "Fishing bait" voice lines:
    - every engine voice queue (old guys, Karens, Tinfoil, French cast, Bo, Gav...) only REQUESTS a line here;
@@ -183,6 +184,7 @@ export class VoiceDirector {
     this.cast = w === "mk1" ? MK1_CAST : PARIS_CAST;
     this.pools = w === "mk1" ? MK1_POOLS : PARIS_POOLS;
     for (const [ch, d] of Object.entries(this.cast)) for (const c of d.clips) if (!this.byClip.has(c)) this.byClip.set(c, ch);
+    try { const wd = window as unknown as { __pbDirector?: Record<string, VoiceDirector> }; (wd.__pbDirector = wd.__pbDirector || {})[w] = this; } catch { /* no window */ }
   }
   /** new level (or restart): reset per-level budget + coverage, keep the shuffle bags (no repeats across runs) */
   level(lvl: number, len: number): void {
@@ -204,7 +206,7 @@ export class VoiceDirector {
     if (ch === "karen" && fascistKeep(this.w, this.lvl) < 1 && Math.random() >= fascistKeep(this.w, this.lvl)) {
       const w = window as unknown as { __pbFascistThinned?: number }; w.__pbFascistThinned = (w.__pbFascistThinned || 0) + 1; return;
     }
-    if (isBo(ch) && o.now - (this.lastAt.get(ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000) {
+    if (isBo(ch) && o.now - (this.lastAt.get(ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000 && !this.streetQuiet(o.now)) {
       const w = window as unknown as { __pbBoSkipped?: number }; w.__pbBoSkipped = (w.__pbBoSkipped || 0) + 1; return; // Bo cooldown: skip silently
     }
     let clip = o.clip;
@@ -297,12 +299,12 @@ export class VoiceDirector {
     const unheardWaiting = this.pending.some((p: VReq) => !this.heard.has(p.ch));
     const ok = (p: VReq): boolean => {
       if (p.chain) return sinceEnd >= DIRECTOR.CHAIN_BREATH_S;
-      if (unheardWaiting && this.heard.has(p.ch) && now - p.t < 5000) return false; // someone new is waiting: repeat speakers hold back
+      if (unheardWaiting && this.heard.has(p.ch) && now - p.t < ownerCfg("voice.staleBlockMs", 5000)) return false; // someone new is waiting: repeat speakers hold back
       if (sinceEnd < DIRECTOR.BREATH_S) return false;
       if (sinceStart < Math.max(this.lvlGap, (p.prio === 2 ? DIRECTOR.GAP_BOSS_S : DIRECTOR.GAP_S) * this.baseGapMul)) return false;
       const d = this.cast[p.ch];
       if (now - (this.lastAt.get(p.ch) ?? -1e9) < d.cd * 1000) return false;
-      if (isBo(p.ch) && now - (this.lastAt.get(p.ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000) return false;
+      if (isBo(p.ch) && now - (this.lastAt.get(p.ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000 && !this.streetQuiet(now)) return false;
       if (p.prio === 1 && (this.bigUsed >= this.budget() + 2 || py - this.lastBigPy < spread)) return false;
       if (p.prio === 1 && this.lastLine.get(p.ch) === p.clip && !this.pools[p.ch]) return false; // a forced line never twice in a row
       return true;
@@ -334,13 +336,21 @@ export class VoiceDirector {
 
   lvlStartAt = -1;
   /** Bo cadence: on the hook levels, if Bo has not started a line for one Bo-chatter gap, ask the queue for his next line (cue only, no visual change). */
+  /** QUIET-STREET FALLBACK (17 Dec 2026, OLL-246 "voices stop after ~33 s"). Root cause: the back third of most streets only has Old Bo / Bo triggers,
+      and the Bo cooldown (15-45 s) used to DROP those requests (and each marker fires once), so after the last Karen / Tinfoil line (~31-33 s on L1)
+      the street went silent to the finish. Now, once no voice has started for the owner dial "voice.boFallbackS" (default 12 s), the street counts as
+      quiet: Bo's cooldown yields and the cadence below asks for his next line on EVERY level. Normal pacing (gaps, one voice at a time, breather) is unchanged. */
+  streetQuiet(now: number): boolean {
+    const from = Math.max(this.lastStart, this.lastEnd, this.lvlStartAt < 0 ? now : this.lvlStartAt);
+    return now - from >= ownerCfg("voice.boFallbackS", 12) * 1000;
+  }
   boCadence(now: number): void {
-    if (!BO_CADENCE_LEVELS[this.w].includes(this.lvl)) return;
     if (this.lvlStartAt < 0) { this.lvlStartAt = now; return; }
     const ch = this.w === "mk1" ? "oldbo" : "bo";
     const gap = boCooldownS(this.w, this.lvl) * 1000;
     const last = this.lastAt.get(ch) ?? this.lvlStartAt;
-    if (now - last < gap + 1500) return;
+    const hook = BO_CADENCE_LEVELS[this.w].includes(this.lvl);
+    if (!(hook && now - last >= gap + 1500) && !(this.streetQuiet(now) && now - last >= 8000)) return;
     if (this.pending.some((p: VReq) => p.ch === ch)) return;
     const clips = this.cast[ch].clips;
     this.request({ ch, clip: clips[0], trig: "filler", now });

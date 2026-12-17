@@ -6,6 +6,7 @@
    and ducks under any voice (musicDuckDb, default -9 dB) so Bo and the cast stay on top. */
 import { dbToGain, musicDuckGain } from "./voiceTune";
 import { loopsLevelDb } from "./loopsLevel";
+import { ownerCfg } from "../tune/ownerConfig";
 
 export const CROWD_LOOP_FILES = ["rabble_01.mp3", "rabble_02.mp3", "rabble_03.mp3", "rabble_04.mp3", "rabble_05.mp3"];
 const CROWD_LUFS: Record<string, number> = { "rabble_01.mp3": -15.1, "rabble_02.mp3": -15.2, "rabble_03.mp3": -15.1, "rabble_04.mp3": -15.2, "rabble_05.mp3": -15.7 };
@@ -57,7 +58,7 @@ export class CrowdLoopsLayer {
       const src = this.ac.createBufferSource(); src.buffer = b;
       const g = this.ac.createGain();
       const match = Math.pow(10, (-15.2 - (CROWD_LUFS[f] ?? -15.2)) / 20);
-      g.gain.value = MUSIC_PATH_GAIN * 0.8 * match * dbToGain(UNDER_LOOPS_DB + loopsLevelDb());
+      g.gain.value = MUSIC_PATH_GAIN * 0.8 * match * dbToGain(UNDER_LOOPS_DB + loopsLevelDb() + ownerCfg("levels.crowdDb"));
       const pan = this.ac.createStereoPanner ? this.ac.createStereoPanner() : null;
       if (pan) { pan.pan.value = (Math.random() - 0.5) * 0.8; src.connect(g); g.connect(pan); pan.connect(this.lane); } else { src.connect(g); g.connect(this.lane); }
       src.start();

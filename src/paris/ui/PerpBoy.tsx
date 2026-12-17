@@ -14,6 +14,7 @@ import { VoiceDirector, parisTrig as dirTrig } from "../../audio/director";
 import { voiceGainMul, musicDuckGain, sfxDipGain } from "../../audio/voiceTune";
 import VoiceChatterSetting from "../../audio/VoiceChatterSetting";
 import { CrowdLoopsLayer } from "../../audio/crowdLoops";
+import { ownerCfg } from "../../tune/ownerConfig";
 import { loopsGain } from "../../audio/loopsLevel";
 import OwnerVoiceTuning from "../../audio/OwnerVoiceTuning";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX, SMELL_FISH_INDEX, MACKEREL_SHOUT_INDEXES, SMELL_FISH_DELAY_MS, SMELL_FISH_COOLDOWN_MS, PARIS_VO_SPACING_MS } from "../audio/catalog";
@@ -806,7 +807,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         if (!el.paused && !el.ended && el.currentTime > lastT + 0.01) { lastT = el.currentTime; window.setTimeout(watch, 1500); return; }
         finish();
       };
-      window.setTimeout(watch, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + 1500);
+      window.setTimeout(watch, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + ownerCfg("voice.watchdogGraceMs", 1500));
       return true;
     } catch {
       finish();

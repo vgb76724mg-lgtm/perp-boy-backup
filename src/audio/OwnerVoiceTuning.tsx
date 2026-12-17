@@ -8,6 +8,7 @@ import { gimpDanceFreq, setGimpDanceFreq } from "../npcs/gimpTester"; // PREVIEW
 import { BO_CHATTER_MAX, BO_CHATTER_MIN, boChatterCustom, boChatterS, boDefaultS, onBoChatterChange, setBoChatter } from "./director";
 import { LOOPS_DIAL_MAX, LOOPS_DIAL_MIN, loopsLevelDb, setLoopsLevelDb } from "./loopsLevel";
 import { fascistThinPct, setFascistThinPct } from "./director";
+import OwnerToolsDock from "../tune/toolsDock";
 import { BAKED_TUNING, TUNING, exportTuningJson, hasOwnerOverride, onTuningChange, resetOwnerTuning, saveOwnerTuning } from "./voiceTune";
 
 /* Hidden owner voice tuning inside the game's Settings. Shown only after the existing Owner PIN check
@@ -143,6 +144,7 @@ export default function OwnerVoiceTuning({ level, accent = "#ffd23f" }: { level:
             </div>
             <div style={{ fontSize: 9, opacity: 0.7, marginTop: 4 }}>Markers are invisible to players. Nudges are saved on this phone only; lock them in for everyone with tune_markers.mjs.</div>
           </div>
+          <OwnerToolsDock accent={accent} />
           {note && <div data-testid="owner-tune-note" style={{ fontSize: 10, marginTop: 4, color: accent }}>{note}</div>}
           <div style={{ display: "none" }}>{BAKED_TUNING.gaps.length}</div>
         </div>
