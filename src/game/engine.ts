@@ -11,7 +11,8 @@ import type {
 } from "./types";
 import type { Pup } from "../npcs/pavementPup";
 import { spawnPups, updatePups, drawPup, paperHitsPup } from "../npcs/pavementPup";
-import { streetCastAdd, streetVanHit } from "../street/streetCast"; // STREET CAST layer (decoration only, owner dials)
+import { streetCastAdd, streetVanHit } from "../street/streetCast";
+import { mk1HazardArt, mk1BoArt, mk1DogArt } from "../street/mk1Looks"; // MK 1 CARICATURE SWEEP (draw-only) // STREET CAST layer (decoration only, owner dials)
 import { swapSprite } from "../spriteSwap"; // PREVIEW sprite swap registry (drop-in replacements)
 import { KAREN_ROTATE, paperHitsKaren } from "../npcs/karen";
 import { rollBritish } from "../npcs/parade";
@@ -77,7 +78,7 @@ export interface Game {
   stage: StageConfig; px: number; py: number; speed: number; lean: number; papers: number; score: number; breakage: number;
   lives: number; deliveries: number; subs: number; invuln: number; throwCd: number; throwAnim: number; pedal: number;
   crashT: number; shake: number; time: number; length: number; bonus: number; newHigh: boolean; chinaEgg: ChinaEgg | null;
-  lots: Lot[]; cars: Car[]; mowers: Mower[]; oldMen: OldMan[]; manSeen: number; voiceQ: number[]; shoutQ: number[]; foilQ: Array<"told" | "wake">; fellaQ: number[]; dogs: Dog[]; grates: Spot[]; bricks: Spot[]; turds: Spot[]; barriers: Spot[]; bundles: Spot[]; cans: Spot[]; hz: Hz[]; pups: Pup[];
+  lots: Lot[]; cars: Car[]; mowers: Mower[]; oldMen: OldMan[]; manSeen: number; voiceQ: number[]; shoutQ: number[]; foilQ: Array<"told" | "wake">; fellaQ: number[]; itchQ: number[]; dogs: Dog[]; grates: Spot[]; bricks: Spot[]; turds: Spot[]; barriers: Spot[]; bundles: Spot[]; cans: Spot[]; hz: Hz[]; pups: Pup[];
   flying: Paper[]; parts: Particle[]; pops: Popup[];
 }
 export interface Sprites { head: HTMLCanvasElement; headFront: HTMLCanvasElement; dogSit: HTMLCanvasElement; dogA: HTMLCanvasElement; dogB: HTMLCanvasElement; men: HTMLCanvasElement[][]; }
@@ -103,7 +104,7 @@ export function newGame(st: StageConfig): Game {
     cars: st.cars.map((c: CarSpawn): Car => ({ kind: c.kind, x: c.oncoming ? 60 : 104, y: c.y, vy: c.oncoming ? -st.carSpeedOncoming : st.carSpeedSame, active: false, honked: false })),
     mowers: st.mowerLots.map((i: number, j: number): Mower => ({ x: -40, y: lots[i].yL + 54 + ((st.mowerNudge && st.mowerNudge[j]) || 0), dir: 1 })),
     oldMen: boThinOldMen(st.id, st.oldMen).map((o: OldManSpawn, i: number): OldMan => ({ crazy: !!o.crazy, grump: !!o.grump, kind: o.kind, x: i % 2 === 0 ? 7 : 23, y: o.y, dir: i % 2 === 0 ? 1 : -1, spd: MAN_SPEED[o.kind] * (o.crazy ? CRAZY_MUL : 1), anim: i * 0.37, entered: false, stun: 0, chaseT: 0, hits: 0, homeX: i % 2 === 0 ? 7 : 23, seen: false, chasing: false, chaser: (st.oldMen.some((q: OldManSpawn) => q.crazy) ? !!o.crazy : i === st.oldMen.length - 1), script: st.id === 5 ? i : -1 })),
-    manSeen: 0, voiceQ: [], shoutQ: [], foilQ: [], fellaQ: [],
+    manSeen: 0, voiceQ: [], shoutQ: [], foilQ: [], fellaQ: [], itchQ: [],
     dogs: st.dogLots.map((i: number): Dog => ({ homeX: -118, homeY: lots[i].yL + 42, x: -118, y: lots[i].yL + 42, h: 5, state: "sit", barkT: 0, chaseT: 0, anim: 0 })),
     grates: st.grates.map((y: number): Spot => ({ x: 41, y, taken: false })),
     bricks: st.bricks.map((b: Spot2): Spot => ({ x: b.x, y: b.y, taken: false })),
@@ -400,7 +401,7 @@ export function update(g: Game, inp: Input, dt: number, sfx: (n: SoundName) => v
     d.anim += dt;
     const ahead = d.homeY - g.py;
     if (d.state === "sit") {
-      if (ahead < st.dogAggro && ahead > -10 && !crashed) { d.state = "chase"; d.barkT = 0; d.chaseT = 0; }
+      if (ahead < st.dogAggro && ahead > -10 && !crashed) { d.state = "chase"; d.barkT = 0; d.chaseT = 0; g.itchQ.push(d.homeY); } // ITCH VOCAL cue (Gavin t1983u)
     } else if (d.state === "chase") {
       d.chaseT += dt; d.h = Math.max(0, d.h - 20 * dt);
       moveToward(d, Math.min(g.px, 24), g.py + 8, st.dogSpeed * dt);
@@ -522,6 +523,7 @@ export function updHazards(g: Game, dt: number, sfx: (n: SoundName) => void, cra
     switch (h.kind) {
       case "guard": {
         const lunge = !h.hit && !crashed && ahead < 140 && ahead > -40;
+        if (lunge && !(h as { itchCued?: boolean }).itchCued) { (h as { itchCued?: boolean }).itchCued = true; g.itchQ.push(h.y); } // ITCH VOCAL cue: guard dog lunges
         h.on = lunge;
         if (lunge) {
           moveToward(h, Math.min(g.px, h.x0 + GUARD_CHAIN), g.py + 6, 95 * dt);
@@ -732,7 +734,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       ctx.fillStyle = "#c0c0c8";
       for (let i = 1; i < 7; i++) { const f = i / 7; ctx.fillRect(Math.round(post[0] + (bx - post[0]) * f), Math.round(post[1] - 3 + (by - 6 - post[1] + 3) * f + Math.sin(f * 3.14) * 3), 2, 1); }
       const jump = h.on ? Math.abs(Math.sin(h.t * 12)) * 3 : 0;
-      drawSpriteAt(ctx, spr.guard, bx, by - jump, h.dir < 0);
+      if (!mk1HazardArt(ctx, h, bx, by, jump)) drawSpriteAt(ctx, spr.guard, bx, by - jump, h.dir < 0);
       break;
     }
     case "wheelie": drawWheelie(ctx, bx, by, h.n, h.wobble); break;
@@ -752,7 +754,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "clown": {
       const hop = Math.round(Math.abs(Math.sin(h.t * 5)) * 4);
-      drawSpriteAt(ctx, spr.clown, bx, by - hop, h.dir < 0);
+      if (!mk1HazardArt(ctx, h, bx, by, hop)) drawSpriteAt(ctx, spr.clown, bx, by - hop, h.dir < 0);
       const hx = bx + 12, hy = by - 18 - hop;
       const bly = hy - 22 + Math.round(Math.sin(h.t * 2) * 2);
       line(ctx, [hx, hy], [hx + 3, bly + 6], "#ffffff", 1);
@@ -783,7 +785,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "scooter": drawSpriteAt(ctx, spr.scooter, bx, by, h.dir < 0); break;
     case "cop": {
-      drawSpriteAt(ctx, spr.cop, bx, by, h.dir < 0);
+      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.cop, bx, by, h.dir < 0);
       break;
     }
     case "karen": {
@@ -795,12 +797,12 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "trolley": {
       const rot = h.on && h.x < 132 ? Math.round(Math.sin(h.t * 18)) : 0;
-      drawSpriteAt(ctx, spr.trolley, bx, by + rot, false);
+      if (!mk1HazardArt(ctx, h, bx, by + rot)) drawSpriteAt(ctx, spr.trolley, bx, by + rot, false);
       break;
     }
     case "skater": if (!swapSprite(ctx, bx, by, h, t, cam)) drawSpriteAt(ctx, spr.skater, bx, by, h.dir < 0); break; // PREVIEW registry swap
     case "plasterer": {
-      drawSpriteAt(ctx, spr.plasterer, bx, by, h.dir < 0);
+      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.plasterer, bx, by, h.dir < 0);
       // bucket of mud + trowel
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 8, by - 9, 8, 9); ctx.fillStyle = "#e8e8e8"; ctx.fillRect(bx + 9, by - 8, 6, 7); ctx.fillStyle = "#b8a890"; ctx.fillRect(bx + 9, by - 8, 6, 2);
       const tw = Math.round(Math.sin(h.t * 4) * 2);
@@ -809,7 +811,7 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "dogwalker": {
       const wx = bx - 8, dxp = bx + 9;
-      drawSpriteAt(ctx, spr.dogwalker, wx, by, true);
+      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.dogwalker, wx, by, true);
       line(ctx, [wx + 4, by - 16], [dxp - 2, by - 5], "#e8202a", 1);
       const hop = Math.round(Math.abs(Math.sin(h.t * 8)) * 1.5);
       ctx.fillStyle = "#111118"; ctx.fillRect(dxp - 5, by - 7 - hop, 11, 6);
@@ -817,30 +819,30 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
       ctx.fillStyle = "#111118"; ctx.fillRect(dxp - 6, by - 8 - hop, 1, 1); ctx.fillRect(dxp - 3, by - 2, 1, 2); ctx.fillRect(dxp + 3, by - 2, 1, 2);
       break;
     }
-    case "warden": drawSpriteAt(ctx, spr.warden, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
+    case "warden": if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.warden, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
     case "youtuber": {
-      drawSpriteAt(ctx, spr.youtuber, bx, by, false);
+      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.youtuber, bx, by, false);
       line(ctx, [bx + 5, by - 14], [bx + 13, by - 30], "#3a3a44", 1);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 11, by - 34, 6, 5); ctx.fillStyle = Math.floor(h.t * 3) % 2 === 0 ? "#ff3a3a" : "#5ff0ff"; ctx.fillRect(bx + 12, by - 33, 2, 2);
       /* extras: no speech bubble (main cast only) */
       break;
     }
     case "pubmate": {
-      drawSpriteAt(ctx, spr.pubmate, bx, by, h.dir < 0);
+      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.pubmate, bx, by, h.dir < 0);
       const px2 = bx + (h.dir < 0 ? -10 : 8);
       ctx.fillStyle = "#ffffff"; ctx.fillRect(px2, by - 20, 5, 2); ctx.fillStyle = "#e0a020"; ctx.fillRect(px2, by - 18, 5, 6);
       /* extras: no speech bubble (main cast only) */
       break;
     }
-    case "tracksuit": drawSpriteAt(ctx, spr.tracksuit, bx, by, h.dir < 0); break;
+    case "tracksuit": if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.tracksuit, bx, by, h.dir < 0); break;
     case "granny": {
-      drawSpriteAt(ctx, spr.granny, bx - 4, by, false);
+      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.granny, bx - 4, by, false);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 4, by - 15, 10, 12); ctx.fillStyle = "#b81a2a"; ctx.fillRect(bx + 5, by - 14, 8, 10);
       ctx.fillStyle = "#1a5a2a"; ctx.fillRect(bx + 5, by - 11, 8, 2); ctx.fillRect(bx + 8, by - 14, 2, 10);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 5, by - 3, 2, 2); ctx.fillRect(bx + 11, by - 3, 2, 2);
       break;
     }
-    case "goth": drawSpriteAt(ctx, spr.goth, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
+    case "goth": if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.goth, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
     case "tinfoil": {
       if (!swapSprite(ctx, bx, by, h, t, cam)) drawSpriteAt(ctx, spr.tinfoil, bx, by, h.dir < 0); // PREVIEW registry swap
       ctx.fillStyle = "#7a4a22"; ctx.fillRect(bx + 9, by - 40, 2, 26);
@@ -2097,7 +2099,7 @@ export function drawOldMan(ctx: CanvasRenderingContext2D, cam: number, m: OldMan
     ctx.translate(bx, by);
     ctx.rotate(ang);
     ctx.translate(-bx, -by);
-    drawSpriteAt(ctx, s, bx, by, m.dir < 0);
+    if (!mk1BoArt(ctx, m, bx, by)) drawSpriteAt(ctx, s, bx, by, m.dir < 0);
     ctx.restore();
     // dizzy stars circling his head
     const hx = fallen ? bx + (m.dir < 0 ? -s.height * 2 : s.height * 2) : bx;
@@ -2111,7 +2113,7 @@ export function drawOldMan(ctx: CanvasRenderingContext2D, cam: number, m: OldMan
     }
   } else if (m.crazy) {
     drawCrazyFella(ctx, m, s, bx, by);
-  } else {
+  } else if (!mk1BoArt(ctx, m, bx, by)) {
     drawSpriteAt(ctx, s, bx, by, m.dir < 0);
     if (m.chaseT > 0 && Math.floor(m.chaseT * 5) % 2 === 0) {
       txt(ctx, "!", bx + 10, by - s.height * 2 - 6, "#ff4d4d", 11, "center");
@@ -2125,8 +2127,9 @@ export function drawCrazyFella(ctx: CanvasRenderingContext2D, m: OldMan, s: HTML
   const hop = Math.abs(Math.sin(ph * 1.3)) * 3;
   const cx = bx + jx;
   const cy = Math.round(by - hop);
-  drawSpriteAt(ctx, s, cx, cy, m.dir < 0);
-  const topY = cy - s.height * 2;
+  const boArt = mk1BoArt(ctx, m, cx, cy);
+  if (!boArt) drawSpriteAt(ctx, s, cx, cy, m.dir < 0);
+  const topY = cy - (boArt ? 54 : s.height * 2);
   const sd = m.dir < 0 ? -1 : 1;
   // wild white hair tufts
   ctx.fillStyle = "#ffffff";
@@ -2504,7 +2507,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
       const p = proj(d.x, d.y, d.h, cam);
       ellipse(ctx, p[0], p[1], 9, 2.5, "rgba(0,0,0,0.25)");
       const s = d.state === "chase" || d.state === "back" ? (Math.floor(d.anim * 10) % 2 === 0 ? spr.dogA : spr.dogB) : spr.dogSit;
-      drawSpriteAt(ctx, s, p[0], p[1], d.state === "back");
+      if (!mk1DogArt(ctx, d, p[0], p[1])) drawSpriteAt(ctx, s, p[0], p[1], d.state === "back");
     });
   }
   for (const pup of g.pups) if (vis(pup.y)) add(pup.x, pup.y, () => drawPup(ctx, cam, pup, t));

@@ -15,7 +15,7 @@ type Add = (x: number, y: number, f: () => void) => void;
 interface LotLike { yL: number; kind: string }
 interface CanLike { x: number; y: number; taken?: boolean; scHide?: boolean }
 interface HzLike { kind: string; x: number; y: number; scMoved?: boolean }
-interface GameLike { py: number; length: number; stage: { id: number }; lots: LotLike[]; cans?: CanLike[]; hz?: HzLike[] }
+interface GameLike { itchQ?: number[]; py: number; length: number; stage: { id: number }; lots: LotLike[]; cans?: CanLike[]; hz?: HzLike[] }
 
 const P = (x: number, y: number, h: number, cam: number): [number, number] => [AX + x + (y - cam) * DX, AY + (y - cam) * DY - h];
 
@@ -96,7 +96,7 @@ interface Walker {
   dog?: { x: number; y: number; dist: number }; // alice + Itch
 }
 interface Scene { kind: "driveway" | "chair"; yL: number; itch: { a: number; dist: number } }
-interface St { g: object; lap: number; bag: ShuffleBag; aveBag: ShuffleBag; ws: Walker[]; foot: Foot[]; scenes: Scene[]; last: number; nid: number; gips: number; ave: boolean; spawnLog: string[]; lastPy: number }
+interface St { cued: Set<number>; g: object; lap: number; bag: ShuffleBag; aveBag: ShuffleBag; ws: Walker[]; foot: Foot[]; scenes: Scene[]; last: number; nid: number; gips: number; ave: boolean; spawnLog: string[]; lastPy: number }
 let cur: St | null = null;
 let lapNo = 0;
 const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
@@ -109,7 +109,7 @@ const laneX = (): number => PAVEMENT_CX + ownerCfg("street.laneX", 0) + rnd(-7, 
 function newLap(g: GameLike & object, hasGarage: (l: LotLike) => boolean): St {
   lapNo += 1;
   const ave = ownerCfgOn("avenue.on") && g.stage.id === Math.round(ownerCfg("avenue.level", 1));
-  const st: St = { g, lap: lapNo, bag: new ShuffleBag(STREET_VARIANTS), aveBag: new ShuffleBag(AVENUE_VARIANTS), ws: [], foot: [], scenes: [], last: -1, nid: 1, gips: 0, ave, spawnLog: [], lastPy: g.py };
+  const st: St = { cued: new Set<number>(), g, lap: lapNo, bag: new ShuffleBag(STREET_VARIANTS), aveBag: new ShuffleBag(AVENUE_VARIANTS), ws: [], foot: [], scenes: [], last: -1, nid: 1, gips: 0, ave, spawnLog: [], lastPy: g.py };
   st.bag.refill(); st.aveBag.refill();
   if (ave) {
     const lots = g.lots.filter((l) => l.yL > 120);
@@ -238,6 +238,8 @@ export function streetCastAdd(ctx: Ctx, g: GameLike & object, cam: number, t: nu
   if (!cur || cur.g !== g || g.py < cur.lastPy - 200) cur = newLap(g, hasGarage);
   clearDrives(g);
   const st = cur; st.lastPy = g.py;
+  // ITCH VOCAL cue (Gavin t1983u): passing Itch beside Gav's van or beside Garden-chair Alice asks for Gav's "Itch!"
+  if (st.ave && g.itchQ) for (const s of st.scenes) { const cy = s.kind === "driveway" ? s.yL + 66 : s.yL + 70; if (!st.cued.has(cy) && g.py > cy - 120 && g.py < cy + 30) { st.cued.add(cy); g.itchQ.push(cy); } }
   const dt = st.last < 0 ? 0 : Math.min(0.1, Math.max(0, t - st.last)); st.last = t;
   if (!paused) update(st, g, cam, dt);
   (window as unknown as { __pbStreet?: unknown }).__pbStreet = { lap: st.lap, avenue: st.ave, walkers: st.ws.map((w) => ({ v: w.v, x: Math.round(w.x), y: Math.round(w.y), gip: w.gip > 0, stepped: !!w.stepped })), scenes: st.scenes.map((s) => ({ kind: s.kind, yL: s.yL })), spawnLog: st.spawnLog.slice(), footprints: st.foot.length, gips: st.gips, spawn: (v: string, dy: number, dir = -1) => spawn(st, v, AVENUE_VARIANTS.includes(v), cam + dy, dir) };
@@ -260,6 +262,9 @@ export function streetCastAdd(ctx: Ctx, g: GameLike & object, cam: number, t: nu
     if (s.kind === "chair" && ownerCfgOn("avenue.alice")) {
       const cx = -66, cy = s.yL + 66;
       add(cx, cy, () => { const p = P(cx, cy, 0, cam); shadow(ctx, p[0], p[1], 10); drawFrame(ctx, "alice_chair", Math.floor(t * 2) % 8, p[0], p[1], false); });
+      // ITCH BESIDE ALICE (Gavin t1983u): cleaned Itch sits by Garden-chair Alice, tail-wag idle (frames 0/1), looking at her
+      const ix = cx + 17, iy = cy + 4;
+      add(ix, iy, () => { const p = P(ix, iy, 0, cam); shadow(ctx, p[0], p[1], 7); drawFrame(ctx, "itch", Math.floor(t * 1.6) % 2, p[0], p[1], true); });
     }
   }
   // walkers

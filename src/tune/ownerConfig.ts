@@ -16,7 +16,7 @@ export const VOICE_SLOTS: VoiceSlot[] = [
   { id: "bo", label: "Bo (Old Bo / Bo By-then)", chars: ["oldbo", "bo"], max: 12 },
   { id: "karen", label: "Karen", chars: ["karen"], max: 3 },
   { id: "tinfoil", label: "Tinfoil Guy", chars: ["tinfoil"], max: 4 },
-  { id: "gav_itch", label: "Gav / Itch", chars: ["gav", "itch"], max: 8 },
+  { id: "gav_itch", label: "Gav / Itch", chars: ["gav", "itch"], max: 10 },
   { id: "kim", label: "Kim", chars: ["kim"], max: 3 },
   { id: "prichard", label: "Prichard", chars: ["prichard"], max: 3 },
   { id: "fairy_gip", label: "Fairy dog-turd \"Gip!\" reactions", chars: ["fairy_gip"], max: 4 },
@@ -51,6 +51,7 @@ export const DIALS: DialDef[] = [
   { id: "sprites.scale", label: "Street cast sprite scale", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
   { id: "sprites.speed", label: "Street cast walk speed", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
   { id: "sprites.spawn", label: "Street cast spawn rate", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
+  { id: "sprites.mk1Swap", label: "Mk 1 caricature sweep (Old Bo By-then + upgraded street characters; off = old pixels)", group: "sprites", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
   // street cast layer (src/street): upgraded caricature walkers on a shuffle-bag rotation, Mk 1 L1-5 only, decoration only (no collisions)
   { id: "street.on", label: "Street cast layer on (upgraded walkers, shuffle-bag)", group: "street", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
   { id: "street.density", label: "Street cast: walkers on screen", group: "street", min: 0, max: 8, step: 1, unit: "", def: 3 },

@@ -52,6 +52,7 @@ export const MK1_CAST: Record<string, CharDef> = {
   oldbo: { clips: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], prio: 2, cd: 3, shuffle: false, label: "Old Bo (old fellas)" }, // keeps Mk 1's own 6-statement bag + hairy-legs rule
   karen: { clips: [12, 13, 14], prio: 1, cd: 3.5, shuffle: true, label: "Karen FASCIST!" }, // cd 6 -> 3.5 (15 Dec): lets her approach / pass / parting triggers each speak
   tinfoil: { clips: [15, 16], prio: 1, cd: 3.5, shuffle: false, label: "Tinfoil Guy" },
+  itch: { clips: [17], prio: 1, cd: 1.8, shuffle: false, label: "Gav: Itch! (dog trigger)" }, // t1983u: every dog trigger, 1.8 s anti-double-fire cooldown
 };
 export const PARIS_CAST: Record<string, CharDef> = {
   gilets: { clips: [0, 1], prio: 1, cd: 9, shuffle: true, label: "Gilets jaunes" },
@@ -312,7 +313,7 @@ export class VoiceDirector {
       if (now - (this.lastAt.get(p.ch) ?? -1e9) < d.cd * 1000) return false;
       if (isBo(p.ch) && now - (this.lastAt.get(p.ch) ?? -1e9) < boCooldownS(this.w, this.lvl) * 1000 && !this.streetQuiet(now)) return false;
       if (p.prio === 1 && (this.bigUsed >= this.budget() + 2 || py - this.lastBigPy < spread)) return false;
-      if (p.prio === 1 && this.lastLine.get(p.ch) === p.clip && !this.pools[p.ch]) return false; // a forced line never twice in a row
+      if (p.prio === 1 && p.ch !== "itch" && this.lastLine.get(p.ch) === p.clip && !this.pools[p.ch]) return false; // a forced line never twice in a row
       return true;
     };
     const cands = this.pending.filter(ok);
@@ -346,6 +347,7 @@ export class VoiceDirector {
      Karen's three "FASCIST!" takes all say the same word, so Karen shouts FASCIST! at most once per lap. A request whose line was already heard
      this lap is dropped silently (never queued). Paris (Mk 2) is unchanged. Reset on every new level / restart. */
   lapSaid = new Set<string>();
+  itchLastAt = -1e9;
   /* PER-SPRITE VOICE SLOTS (17 Dec 2026): owner on/off switch + max plays per lap for each character slot (src/tune/ownerConfig VOICE_SLOTS). */
   slotPlays = new Map<string, number>();
   slotOk(ch: string): boolean {
@@ -365,6 +367,7 @@ export class VoiceDirector {
   lapKey(ch: string, clip: number): string { return ch === "oldbo" ? "oldbo:" + (clip % 6) : ch === "karen" ? "karen:fascist" : ch + ":" + clip; }
   lapRepeat(ch: string, clip: number): boolean {
     if (this.w !== "mk1") return false;
+    if (ch === "itch") return false; // t1983u: "Itch!" on EVERY dog trigger (still capped by its 1.8 s cooldown + the Gav/Itch PIN max-per-lap dial)
     if (this.lapSaid.has(this.lapKey(ch, clip))) { const w = window as unknown as { __pbLapRepeatBlocked?: number }; w.__pbLapRepeatBlocked = (w.__pbLapRepeatBlocked || 0) + 1; return true; }
     return false;
   }

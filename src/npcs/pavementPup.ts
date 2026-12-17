@@ -1,3 +1,4 @@
+import { mk1PupArt } from "../street/mk1Looks"; // MK 1 CARICATURE SWEEP: upgraded pup strips
 /* Human-scale glossy PVC Pavement Pups.
    Three costumes from the approved street sheet: black crouch, rainbow-stripe sprint, spotted stand.
    They chase Perp Boy, crash him if they tag him, and score +150 FETCH! once when papered. */
@@ -386,16 +387,18 @@ export function drawPup(ctx: CanvasRenderingContext2D, cam: number, pup: Pup, t:
   const pose = poseFor(pup);
   const s = sprite(pose, pup.variant);
   const hop = pup.state === "chase" || pup.state === "fetch" ? Math.round(Math.abs(Math.sin(pup.anim * 14)) * 3) : 0;
-  ctx.save();
-  ctx.translate(bx, by - hop);
-  if (pup.dir < 0) ctx.scale(-1, 1);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(s, -s.width, -s.height * 2, s.width * 2, s.height * 2);
-  const glossX = -s.width + 8 + Math.floor((t * 10) % Math.max(4, s.width - 6));
-  ctx.globalAlpha = 0.55;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(glossX, -s.height * 2 + 10, 2, 2);
-  ctx.restore();
+  if (!mk1PupArt(ctx, pup, bx, by - hop)) { // upgraded caricature pup (pixel pup until loaded); paper + bubble below still draw
+    ctx.save();
+    ctx.translate(bx, by - hop);
+    if (pup.dir < 0) ctx.scale(-1, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(s, -s.width, -s.height * 2, s.width * 2, s.height * 2);
+    const glossX = -s.width + 8 + Math.floor((t * 10) % Math.max(4, s.width - 6));
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(glossX, -s.height * 2 + 10, 2, 2);
+    ctx.restore();
+  }
   if (pup.variant === "black" && (pup.state === "idle" || pup.state === "happy") && pose === "crouch") {
     ctx.fillStyle = "#2a6ad8";
     ctx.fillRect(bx + (pup.dir < 0 ? -18 : 10), by - 4, 8, 4);

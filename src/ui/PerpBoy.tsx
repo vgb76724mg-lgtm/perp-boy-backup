@@ -18,7 +18,7 @@ import { GlassSmashLayer } from "../audio/glassSmash";
 import { dbGain, ownerCfg } from "../tune/ownerConfig";
 import { loopsGain } from "../audio/loopsLevel";
 import OwnerVoiceTuning from "../audio/OwnerVoiceTuning";
-import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX } from "../audio/catalog";
+import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX, ITCH_SHOUT_INDEX } from "../audio/catalog";
 import LegalFooter from "./LegalFooter";
 import { SponsorCard } from "../traffic/Doors";
 import DailyPerpEnd from "../shareC/DailyPerpEnd";
@@ -1177,6 +1177,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           if (g.shoutQ.length > 0) takeShout(g, false, true, (clip: number, vol: number) => { D.request({ clip, vol, trig: "proximity", now: tn }); return true; }); // Karen take comes from the director bag (no repeats)
           while (g.foilQ.length > 0) { const cue = g.foilQ.shift(); D.request({ clip: cue === "told" ? TINFOIL_TOLD_INDEX : TINFOIL_WAKE_INDEX, trig: "proximity", now: tn, forced: true }); }
           if (g.fellaQ.length > 0) { const fq = g.fellaQ; g.fellaQ = []; for (const mi of fq) D.request({ clip: mi, trig: "story", now: tn }); }
+          if (g.itchQ.length > 0) { g.itchQ = []; D.request({ ch: "itch", clip: ITCH_SHOUT_INDEX, trig: "proximity", now: tn, forced: true }); } // ITCH VOCAL (t1983u): one "Itch!" per drain; director applies 1.8 s cooldown + Gav/Itch PIN slot
           D.scan(g as unknown as Parameters<typeof D.scan>[0], tn);
           if (!soundRef.current) D.clear();
           else {

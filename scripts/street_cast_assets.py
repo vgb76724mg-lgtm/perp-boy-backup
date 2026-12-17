@@ -18,6 +18,8 @@ SPECS = [
   ("clown", "wave1/wave1_walk_frames.json", "s5_clown", "wave1/frames/s5_clown_walk_%02d.png", PEOPLE),
   ("guarddog", "wave1/wave1_walk_frames.json", "s6_guarddog", "wave1/frames/s6_guarddog_walk_%02d.png", PEOPLE),
   ("pups", "wave1/wave1_walk_frames.json", "s7_pups", "wave1/frames/s7_pups_walk_%02d.png", PEOPLE),
+  ("pups_jr", "wave1/wave1_walk_frames.json", "s7a_pup_jackrussell", "wave1/frames/s7a_pup_jackrussell_walk_%02d.png", PEOPLE),
+  ("pups_beagle", "wave1/wave1_walk_frames.json", "s7b_pup_beagle", "wave1/frames/s7b_pup_beagle_walk_%02d.png", PEOPLE),
   ("gav", "wave2/wave2_walk_frames.json", "s8_plasterer", "wave2/frames/s8_plasterer_walk_%02d.png", PEOPLE),
   ("cop", "wave2/wave2_walk_frames.json", "s9_cop", "wave2/frames/s9_cop_walk_%02d.png", PEOPLE),
   ("pubmate", "wave2/wave2_walk_frames.json", "s10_pubmate", "wave2/frames/s10_pubmate_walk_%02d.png", PEOPLE),

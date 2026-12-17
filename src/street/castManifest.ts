@@ -8,6 +8,8 @@ export const CAST_SHEETS: Record<string, CastSheet> = {
   "clown": {"fw": 74, "fh": 112, "ax": 37.0, "ay": 111.0, "adv": 2.777, "src": 448},
   "guarddog": {"fw": 92, "fh": 77, "ax": 46.25, "ay": 76.0, "adv": 2.265, "src": 308},
   "pups": {"fw": 106, "fh": 52, "ax": 52.75, "ay": 51.0, "adv": 1.765, "src": 208},
+  "pups_jr": {"fw": 48, "fh": 50, "ax": 24.0, "ay": 49.0, "adv": 1.765, "src": 200},
+  "pups_beagle": {"fw": 56, "fh": 49, "ax": 27.75, "ay": 48.25, "adv": 1.765, "src": 197},
   "gav": {"fw": 78, "fh": 112, "ax": 39.0, "ay": 111.0, "adv": 2.78, "src": 448},
   "cop": {"fw": 60, "fh": 112, "ax": 30.0, "ay": 111.0, "adv": 2.502, "src": 448},
   "pubmate": {"fw": 62, "fh": 112, "ax": 31.0, "ay": 111.0, "adv": 2.502, "src": 448},

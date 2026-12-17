@@ -37,7 +37,9 @@ export const VOICE_CLIPS: AudioClip[] = [
   clip("sfx_karen_fascist_raspy.mp3", "karen-raspy", "Karen FASCIST, raspy"),
   clip("sfx_tinfoil_told_you.mp3", "tinfoil-told", "Tinfoil Boy: Told you!"),
   clip("sfx_tinfoil_wake_up_man.mp3", "tinfoil-wake", "Tinfoil Boy: Wake up, man"),
+  clip("itch_shout.mp3", "itch-shout", "Gav: Itch! (dog trigger)"), // 17 Dec 2026, Gavin t1983u: appended at the end so clips 0-16 keep their index
 ];
+export const ITCH_SHOUT_INDEX = VOICE_CLIPS.findIndex((c) => c.id === "itch-shout");
 
 export const TINFOIL_TOLD_INDEX = VOICE_CLIPS.findIndex((c) => c.id === "tinfoil-told");
 export const TINFOIL_WAKE_INDEX = VOICE_CLIPS.findIndex((c) => c.id === "tinfoil-wake");
