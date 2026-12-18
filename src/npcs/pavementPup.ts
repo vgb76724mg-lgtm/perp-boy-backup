@@ -58,20 +58,20 @@ export function pupSpots(stageId: number): { x: number; y: number }[] {
 const SPOTS: Record<number, { x: number; y: number; variant: PupVariant }[]> = {
   1: [{ x: -78, y: 820, variant: "black" }],
   2: [
-    { x: 30, y: 780, variant: "rainbow" },
+    { x: 24, y: 780, variant: "rainbow" },
     { x: -76, y: 1680, variant: "spotted" },
   ],
   3: [
     { x: -78, y: 900, variant: "black" },
-    { x: 30, y: 1720, variant: "rainbow" },
+    { x: 24, y: 1720, variant: "rainbow" },
   ],
   4: [
     { x: -76, y: 1200, variant: "black" },
-    { x: 28, y: 1920, variant: "rainbow" },
+    { x: 24, y: 1920, variant: "rainbow" },
   ],
   5: [
-    { x: 30, y: 860, variant: "rainbow" },
-    { x: 28, y: 1810, variant: "black" },
+    { x: 24, y: 860, variant: "rainbow" },
+    { x: 24, y: 1810, variant: "black" },
   ],
 };
 

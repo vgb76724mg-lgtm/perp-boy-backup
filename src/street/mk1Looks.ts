@@ -55,12 +55,12 @@ function strip(ctx: Ctx, id: string, frame: number, cx: number, by: number, hgt:
   ctx.translate(Math.round(cx), Math.round(by));
   if (rot) ctx.rotate(rot);
   if (flip) ctx.scale(-1, 1);
-  ctx.drawImage(im, f * sh.fw, 0, sh.fw, sh.fh, -(flip ? (sh.fw - sh.ax) : sh.ax) * k, -sh.ay * k, dw, dh);
+  ctx.drawImage(im, f * sh.fw, 0, sh.fw, sh.fh, -sh.ax * k, -sh.ay * k, dw, dh);
   ctx.restore();
   return true;
 }
 
-/** hazard characters. bx = old pixel right edge anchor, by = feet. Returns true when the caricature was drawn. */
+/** hazard characters. bx = world-projected centre x, by = feet. Returns true when the caricature was drawn. */
 export function mk1HazardArt(ctx: Ctx, h: { kind: string; x: number; y: number; dir: number; t: number }, bx: number, by: number, hop = 0): boolean {
   if (!on()) return false;
   const m = MAP[h.kind]; if (!m) return false;
@@ -69,7 +69,7 @@ export function mk1HazardArt(ctx: Ctx, h: { kind: string; x: number; y: number; 
   const k = m.h / sh.fh;
   const fr = h.kind === "clown" ? Math.floor(h.t * 6) % 8 : Math.floor(d / Math.max(0.5, sh.adv * k)) % 8;
   const flip = h.kind === "dogwalker" ? true : h.kind === "trolley" || h.kind === "youtuber" ? false : h.dir < 0;
-  return strip(ctx, m.id, fr, bx - 12, by - hop, m.h, flip);
+  return strip(ctx, m.id, fr, bx, by - hop, m.h, flip);
 }
 
 /* Old Bo By-then */
@@ -81,7 +81,7 @@ export function mk1BoArt(ctx: Ctx, m: { x: number; y: number; dir: number; anim:
   const step = Math.floor(m.anim * 4) % 2;
   const bob = rot === 0 && m.stun <= 0 && step === 1 ? -1.5 : 0;
   ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
-  ctx.translate(Math.round(bx - 16), Math.round(by + bob));
+  ctx.translate(Math.round(bx), Math.round(by + bob));
   if (rot) ctx.rotate(rot);
   if (m.dir < 0) ctx.scale(-1, 1); // bo2_l1 faces right
   const lean = rot === 0 && step === 1 ? 0.02 : 0; if (lean) ctx.rotate(lean);
@@ -96,7 +96,7 @@ export function mk1DogArt(ctx: Ctx, d: { x: number; y: number; state: string; an
   if (!on()) return false;
   const moving = d.state === "chase" || d.state === "back";
   const fr = moving ? Math.floor(dist(d, d.x, d.y) / 3.2) % 8 : Math.floor(d.anim * 1.5) % 2 === 0 ? 0 : 1;
-  return strip(ctx, "itch", fr, sx - 8, sy, 24, d.state === "back");
+  return strip(ctx, "itch", fr, sx, sy, 24, d.state === "back");
 }
 
 /* pavement pups: upgraded Wave 1 pup strips (jack russell / beagle) */

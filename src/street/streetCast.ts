@@ -131,7 +131,7 @@ function spawn(st: St, v: string, ave: boolean, y: number, dir: number): Walker 
     w.lads = names.map((n, i) => ({ v: n, x: PAVEMENT_CX + ownerCfg("street.laneX", 0) - 1 + (i - 1) * 8, y: y + (i - 1) * 18, dist: rnd(0, 40), fl: false, tig: 0 }));
     w.it = Math.floor(Math.random() * 3); w.spd = 9;
   }
-  if (v === "alice_itch") w.dog = { x: w.x + 6, y: y + dir * 22, dist: 0 };
+  if (v === "alice_itch") { const lc = PAVEMENT_CX + ownerCfg("street.laneX", 0); w.x = Math.min(lc + 2, w.x); w.dog = { x: Math.min(lc + 11, w.x + 6), y: y + dir * 22, dist: 0 }; }
   st.ws.push(w); st.spawnLog.push(v);
   return w;
 }
@@ -167,7 +167,7 @@ function update(st: St, g: GameLike, cam: number, dt: number): void {
     if (w.v === "fight") { w.dist += dt * 6; continue; }
     if (w.v === "tiggy" && w.lads) { tiggy(w, dt * spdMul); continue; }
     const step = w.spd * spdMul * dt; w.y += w.dir * step; w.dist += step;
-    if (w.dog) { const ty = w.y + w.dir * 22 + Math.sin(w.t * 3) * 4, tx = w.x + 7 + Math.sin(w.t * 2.2) * 3; const d = Math.hypot(tx - w.dog.x, ty - w.dog.y); w.dog.x += (tx - w.dog.x) * Math.min(1, dt * 4); w.dog.y += (ty - w.dog.y) * Math.min(1, dt * 4); w.dog.dist += Math.max(step, d * Math.min(1, dt * 4)); }
+    if (w.dog) { const lc = PAVEMENT_CX + ownerCfg("street.laneX", 0); const ty = w.y + w.dir * 22 + Math.sin(w.t * 3) * 4, tx = Math.min(lc + 11, Math.max(lc - 11, w.x + 6 + Math.sin(w.t * 2.2) * 3)); const d = Math.hypot(tx - w.dog.x, ty - w.dog.y); w.dog.x = Math.min(lc + 11, Math.max(lc - 11, w.dog.x + (tx - w.dog.x) * Math.min(1, dt * 4))); w.dog.y += (ty - w.dog.y) * Math.min(1, dt * 4); w.dog.dist += Math.max(step, d * Math.min(1, dt * 4)); }
     if (w.v === "fairy" && gag && w.turdY !== undefined) {
       if (!w.stepped && (w.y - w.turdY) * w.dir >= 0) { w.stepped = true; w.lastFoot = w.dist; (window as unknown as { __pbFairyStepped?: number }).__pbFairyStepped = ((window as unknown as { __pbFairyStepped?: number }).__pbFairyStepped || 0) + 1; }
       if (w.stepped && w.dist - (w.lastFoot || 0) >= 7) { w.lastFoot = w.dist; w.side = -(w.side || 1); st.foot.push({ x: w.x + (w.side || 1) * 2.2, y: w.y, t: 0 }); if (st.foot.length > 60) st.foot.shift(); }
@@ -242,7 +242,7 @@ export function streetCastAdd(ctx: Ctx, g: GameLike & object, cam: number, t: nu
   if (st.ave && g.itchQ) for (const s of st.scenes) { const cy = s.kind === "driveway" ? s.yL + 66 : s.yL + 70; if (!st.cued.has(cy) && g.py > cy - 120 && g.py < cy + 30) { st.cued.add(cy); g.itchQ.push(cy); } }
   const dt = st.last < 0 ? 0 : Math.min(0.1, Math.max(0, t - st.last)); st.last = t;
   if (!paused) update(st, g, cam, dt);
-  (window as unknown as { __pbStreet?: unknown }).__pbStreet = { lap: st.lap, avenue: st.ave, walkers: st.ws.map((w) => ({ v: w.v, x: Math.round(w.x), y: Math.round(w.y), gip: w.gip > 0, stepped: !!w.stepped })), scenes: st.scenes.map((s) => ({ kind: s.kind, yL: s.yL })), spawnLog: st.spawnLog.slice(), footprints: st.foot.length, gips: st.gips, spawn: (v: string, dy: number, dir = -1) => spawn(st, v, AVENUE_VARIANTS.includes(v), cam + dy, dir) };
+  (window as unknown as { __pbStreet?: unknown }).__pbStreet = { lap: st.lap, avenue: st.ave, walkers: st.ws.map((w) => ({ v: w.v, x: Math.round(w.x * 10) / 10, y: Math.round(w.y), gip: w.gip > 0, stepped: !!w.stepped, lads: w.lads ? w.lads.map((l) => ({ v: l.v, x: Math.round(l.x * 10) / 10, y: Math.round(l.y) })) : undefined, dog: w.dog ? { x: Math.round(w.dog.x * 10) / 10, y: Math.round(w.dog.y) } : undefined })), scenes: st.scenes.map((s) => ({ kind: s.kind, yL: s.yL })), spawnLog: st.spawnLog.slice(), footprints: st.foot.length, gips: st.gips, spawn: (v: string, dy: number, dir = -1) => spawn(st, v, AVENUE_VARIANTS.includes(v), cam + dy, dir) };
   const vis = (y: number): boolean => y - cam > -120 && y - cam < 720;
   // footprints + the turd itself (flat on the ground: drawn first)
   const fade = ownerCfg("street.footprintS", 25);
