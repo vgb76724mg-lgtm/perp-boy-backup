@@ -676,7 +676,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         }
       }
       const ac = audioRef.current;
-      if (ac && ac.state === "suspended") void ac.resume();
+      if (ac && (ac.state === "suspended" || (ac.state as string) === "interrupted")) void ac.resume(); // "interrupted" = iOS Safari after a call / Siri / lock screen
     } catch {
       audioRef.current = null;
     }
@@ -1015,6 +1015,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     let inAt = 0;
     let pendingIn = false;
     let synthOn = false; let step = 0; let next = 0;
+    let pauseHeld = false; let pauseSynthWas = false; let pauseEl: HTMLAudioElement | null = null;
     let playSince = 0; let heard = false;
     let l5Game: Game | null = null; // the Level 5 run the musketeer track is currently following (a new run = restart / retry)
     const l5Factor = (): number => { const g5 = gameRef.current; return g5.stage.id === 5 ? l5BgmFactor(g5.py, g5.length) : 1; };
@@ -1054,6 +1055,29 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       }
       if (!running) return;
       const ph = phaseRef.current;
+      // PAUSE (18 Dec 2026, OLL-273): the music holds while paused (synth groove stops scheduling, level MP3s pause in place, bus fades down)
+      // and carries on from the same spot on resume. Voices are left alone (a line already playing finishes naturally).
+      if (ph === "paused" && running) {
+        if (!pauseHeld) {
+          pauseHeld = true;
+          pauseSynthWas = synthOn; synthOn = false;
+          pauseEl = mode !== "synth" ? elOf(mode) : null;
+          if (pauseEl && !pauseEl.paused) { try { pauseEl.pause(); } catch { /* element gone */ } }
+          bus.gain.cancelScheduledValues(ac.currentTime);
+          bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), ac.currentTime);
+          bus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.12);
+        }
+        return;
+      }
+      if (pauseHeld) {
+        pauseHeld = false;
+        if (ph === "playing") {
+          if (pauseSynthWas && mode === "synth") { synthOn = true; next = ac.currentTime + 0.05; }
+          if (pauseEl && pauseEl.paused) ensurePlaying(pauseEl);
+          level = -1; // re-apply the ride bus level
+        }
+        pauseEl = null; pauseSynthWas = false;
+      }
       const isRide = ph === "playing" || ph === "paused";
       const nowMs = performance.now();
       const wantLevel = isRide ? BGM_PLAY_LEVEL : BGM_FULL_LEVEL;

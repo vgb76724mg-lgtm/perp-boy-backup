@@ -367,7 +367,8 @@ export class VoiceDirector {
   lapKey(ch: string, clip: number): string { return ch === "oldbo" ? "oldbo:" + (clip % 6) : ch === "karen" ? "karen:fascist" : ch + ":" + clip; }
   lapRepeat(ch: string, clip: number): boolean {
     if (this.w !== "mk1") return false;
-    if (ch === "itch") return false; // t1983u: "Itch!" on EVERY dog trigger (still capped by its 1.8 s cooldown + the Gav/Itch PIN max-per-lap dial)
+    // 18 Dec 2026 (OLL-273): the t1983u "Itch! on EVERY dog trigger" exemption let Gav shout "Itch!" 4-5 times in one L1 lap.
+    // Gavin's standing rule: no line or word constantly repeats through a level / lap. "Itch!" is now once per lap like every other Mk 1 line.
     if (this.lapSaid.has(this.lapKey(ch, clip))) { const w = window as unknown as { __pbLapRepeatBlocked?: number }; w.__pbLapRepeatBlocked = (w.__pbLapRepeatBlocked || 0) + 1; return true; }
     return false;
   }
