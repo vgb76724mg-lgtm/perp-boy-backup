@@ -17,6 +17,7 @@ import VoiceChatterSetting from "../../audio/VoiceChatterSetting";
 import { CrowdLoopsLayer } from "../../audio/crowdLoops";
 import { ownerCfg } from "../../tune/ownerConfig";
 import { loopsGain } from "../../audio/loopsLevel";
+import { polishTick, polishDraw } from "../../polish/polish";
 import OwnerVoiceTuning from "../../audio/OwnerVoiceTuning";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX, SMELL_FISH_INDEX, MACKEREL_SHOUT_INDEXES, SMELL_FISH_DELAY_MS, SMELL_FISH_COOLDOWN_MS, PARIS_VO_SPACING_MS } from "../audio/catalog";
 /** Public build: the title is a clean arcade start (L1 -> L5 -> Bonus -> Victory). ?dev=1 brings back the quick-test level buttons + Bonus test. */
@@ -1372,6 +1373,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           setPhase(ev);
         }
         if (ev) stopVoice(false);
+        polishTick(g, "playing", ev, dt, "paris"); // PREVIEW POLISH layer (combo / medals / hint), owner dials
       } else if (ph === "start") {
         attract(g, dt);
       } else if (ph !== "paused") {
@@ -1379,6 +1381,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         updateFx(g, dt);
       }
       render(ctx, g, phaseRef.current, spr, highRef.current, now / 1000, boardViewRef.current, titleUiRef.current);
+      polishDraw(ctx, g, phaseRef.current, now / 1000, "paris"); // PREVIEW POLISH layer overlay
       if (markerOverlayOn() && phaseRef.current !== "start") drawMarkerOverlay(ctx, g, directorRef.current, markerProj, MARKER_AHEAD, W, H); // owner-only marker view (Owner PIN or ?dev=1)
       { const oa = g.onions > 0 && phaseRef.current === "playing"; if (oa !== onionAmmoRef.current) { onionAmmoRef.current = oa; setOnionAmmo(oa); } }
       const pph = phaseRef.current;

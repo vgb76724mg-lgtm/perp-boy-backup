@@ -16,7 +16,7 @@ export function ownerTools(): OwnerTool[] { return [...tools.values()]; }
 // planned tools: empty slots until each tool is built and registers itself under the same id
 for (const [id, label] of [["sprite-adjuster", "Sprite adjuster"], ["ad-slot-manager", "Ad-slot manager"], ["crosshair-editor", "Crosshair editor"]]) tools.set(id, { id, label, placeholder: true });
 
-const GROUP_LABEL: Record<DialGroup, string> = { loading: "Loading screen", preload: "Paris preload", advert: "Advert slot", voice: "Voice safety timing", levels: "Levels", sprites: "Sprites", street: "Street cast (shuffle-bag)", avenue: "The Avenue cast", voiceSlots: "Per-sprite voice slots (on/off + max per lap)", spare: "Spare trip-lines" };
+const GROUP_LABEL: Record<DialGroup, string> = { loading: "Loading screen", preload: "Paris preload", advert: "Advert slot", voice: "Voice safety timing", levels: "Levels", sprites: "Sprites", street: "Street cast (shuffle-bag)", avenue: "The Avenue cast", voiceSlots: "Per-sprite voice slots (on/off + max per lap)", spare: "Spare trip-lines", combo: "Combo streaks & arcade juice", medals: "End-of-run medal & beat-your-best", hint: "First-time gesture hint" };
 
 function Dials({ accent }: { accent: string }) {
   const [, bump] = useState(0);

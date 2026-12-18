@@ -17,6 +17,7 @@ import { CrowdLoopsLayer } from "../audio/crowdLoops";
 import { GlassSmashLayer } from "../audio/glassSmash";
 import { dbGain, ownerCfg } from "../tune/ownerConfig";
 import { loopsGain } from "../audio/loopsLevel";
+import { polishTick, polishDraw } from "../polish/polish";
 import OwnerVoiceTuning from "../audio/OwnerVoiceTuning";
 import { RIDE_CLIPS, VOICE_CLIPS, NOIR_CLIP, STINGER_CLIP, TINFOIL_TOLD_INDEX, TINFOIL_WAKE_INDEX, ITCH_SHOUT_INDEX } from "../audio/catalog";
 import LegalFooter from "./LegalFooter";
@@ -1256,6 +1257,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           setPhase(ev);
         }
         if (ev) stopVoice(false);
+        polishTick(g, "playing", ev, dt, "mk1"); // PREVIEW POLISH layer (combo / medals / hint), owner dials
       } else if (ph === "start") {
         attract(g, dt);
       } else if (ph !== "paused") {
@@ -1263,6 +1265,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         updateFx(g, dt);
       }
       render(ctx, g, phaseRef.current, spr, highRef.current, now / 1000, boardViewRef.current, titleUiRef.current);
+      polishDraw(ctx, g, phaseRef.current, now / 1000, "mk1"); // PREVIEW POLISH layer overlay
       if (markerOverlayOn() && phaseRef.current !== "start") drawMarkerOverlay(ctx, g, directorRef.current, markerProj, MARKER_AHEAD, W, H); // owner-only marker view (Owner PIN or ?dev=1)
       const pph = phaseRef.current;
       if ((pph === "playing" || pph === "paused") && restartArmRef.current > 0 && now - restartArmRef.current < 2500) {

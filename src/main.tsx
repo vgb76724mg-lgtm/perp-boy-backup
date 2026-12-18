@@ -1,3 +1,4 @@
+import "./polish/ownerHintTool"; // owner "Reset hint" tool (PIN dock)
 import { createRoot } from "react-dom/client";
 import { HostApp, PreviewApp } from "./preview/screens";
 import { registerPwa, UpdateToast } from "./traffic/pwa";

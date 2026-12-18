@@ -5,7 +5,7 @@
    added, swapped or removed without touching any other layer. Owner changes come from the PIN-protected Tools dock and are
    saved on THIS device only (localStorage). Players never see this; with no override every dial returns its baked default.
    Adding a dial later = one new line in DIALS (or fill a spare slot) + read it where it is used. No refactor needed. */
-export type DialGroup = "loading" | "preload" | "advert" | "voice" | "levels" | "sprites" | "street" | "avenue" | "voiceSlots" | "spare";
+export type DialGroup = "loading" | "preload" | "advert" | "voice" | "levels" | "sprites" | "street" | "avenue" | "voiceSlots" | "combo" | "medals" | "hint" | "spare";
 
 /* PER-SPRITE VOICE SLOTS (17 Dec 2026, Gavin t1906u / t1909u): one isolated on/off switch + one max-plays-per-lap dial per character,
    behind the owner PIN. "chars" = the voice director's character keys (Mk 1 + Paris) that belong to the slot. A new character plugs in by
@@ -82,6 +82,25 @@ export const DIALS: DialDef[] = [
     { id: "vslot." + v.id + ".on", label: v.label + ": voice on", group: "voiceSlots", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true, spare: v.spare },
     { id: "vslot." + v.id + ".max", label: v.label + ": max plays per lap", group: "voiceSlots", min: 0, max: 20, step: 1, unit: "", def: v.max, spare: v.spare },
   ]),
+  // PREVIEW POLISH (18 Dec 2026, Gavin t2127u): each upgrade is its own block with its own on/off switch + dials (src/polish/polish.ts)
+  { id: "combo.on", label: "Combo streaks & arcade juice: ON/OFF", group: "combo", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "combo.multOn", label: "Streak multiplier on (bonus points for streaks)", group: "combo", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "combo.x2At", label: "x2 multiplier from streak of", group: "combo", min: 2, max: 20, step: 1, unit: " hits", def: 3 },
+  { id: "combo.x3At", label: "x3 multiplier from streak of", group: "combo", min: 3, max: 30, step: 1, unit: " hits", def: 5 },
+  { id: "combo.x4At", label: "x4 multiplier from streak of", group: "combo", min: 4, max: 40, step: 1, unit: " hits", def: 10 },
+  { id: "combo.popsOn", label: "Floating streak pop-ups (\"+bonus x2 STREAK!\")", group: "combo", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "combo.kickOn", label: "Micro screen-kick when the multiplier steps up", group: "combo", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "combo.kick", label: "Screen-kick intensity", group: "combo", min: 0, max: 1, step: 0.05, unit: "", def: 0.35 },
+  { id: "combo.missBreaks", label: "A missed throw breaks the streak", group: "combo", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "medals.on", label: "End-of-run medal & beat-your-best chase: ON/OFF", group: "medals", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "medals.chase", label: "Show the NEW BEST / pts-from-your-best chase bar", group: "medals", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "medals.bronze", label: "Bronze medal from score", group: "medals", min: 0, max: 20000, step: 100, unit: " pts", def: 1500 },
+  { id: "medals.silver", label: "Silver medal from score", group: "medals", min: 0, max: 30000, step: 100, unit: " pts", def: 3000 },
+  { id: "medals.gold", label: "Gold medal from score", group: "medals", min: 0, max: 40000, step: 100, unit: " pts", def: 5000 },
+  { id: "medals.acid", label: "Acid medal from score", group: "medals", min: 0, max: 60000, step: 100, unit: " pts", def: 7500 },
+  { id: "hint.on", label: "First-time steer/throw hint: ON/OFF", group: "hint", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
+  { id: "hint.seconds", label: "First-time hint: show for", group: "hint", min: 0.5, max: 6, step: 0.5, unit: " s", def: 2 },
+  { id: "hint.level", label: "First-time hint: shows on level", group: "hint", min: 1, max: 10, step: 1, unit: "", def: 1 },
   // spare blank trip-line slots: unwired, ready to be named and read by a future layer
   ...[1, 2, 3, 4, 5, 6].map((n) => ({ id: "spare." + n, label: "Spare trip-line " + n + " (not wired)", group: "spare" as DialGroup, min: 0, max: 100, step: 1, unit: "", def: 0, spare: true })),
 ];
