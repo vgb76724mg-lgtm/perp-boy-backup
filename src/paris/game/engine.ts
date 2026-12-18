@@ -3091,7 +3091,47 @@ export function pimg(k: string): HTMLImageElement | null {
   if (!im) { im = new Image(); im.src = "/assets/img/" + k + ".jpg"; PIMG[k] = im; }
   return im.complete && im.naturalWidth > 0 ? im : null;
 }
-export function preloadParis(): void { for (const k of ["gendarme", "waiter", "peddler", "mime", "rainbow1", "rainbow2", "rainbow3", "blader1", "blader3", "rabble", "gilets", "lebiro", "mackerel", "bo_bythen"]) pimg(k); for (const b of BO_SPRITES) boImg(b); preloadCast(); preloadRound2(); }
+let parisPreloaded = false;
+let parisWarmedP: Promise<void> | null = null;
+export function preloadParis(): void {
+  if (parisPreloaded) return;
+  parisPreloaded = true;
+  for (const k of ["gendarme", "waiter", "peddler", "mime", "rainbow1", "rainbow2", "rainbow3", "blader1", "blader3", "rabble", "gilets", "lebiro", "mackerel", "bo_bythen", "perp"]) pimg(k);
+  for (const b of BO_SPRITES) boImg(b);
+  preloadCast();
+  preloadRound2();
+}
+/** Decode all Paris sprites and pre-build the 2x supersampled CAST_CV offscreen canvases BEFORE Level 6 starts, preventing opening-frame decode/downscale stutters on mobile Safari. */
+export function warmParisSprites(): Promise<void> {
+  if (parisWarmedP) return parisWarmedP;
+  preloadParis();
+  if (typeof Image === "undefined") { parisWarmedP = Promise.resolve(); return parisWarmedP; }
+  const imgs: HTMLImageElement[] = [
+    ...Object.values(PIMG),
+    ...Array.from(BOIMGS.values()),
+    ...Array.from(CAST_IMG.values()),
+    ...Array.from(R2IMG.values()),
+  ];
+  const waitImg = (im: HTMLImageElement): Promise<void> => {
+    if (im.complete && im.naturalWidth > 0) {
+      return typeof im.decode === "function" ? im.decode().catch(() => {}) : Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      const done = (): void => {
+        if (typeof im.decode === "function" && im.naturalWidth > 0) im.decode().catch(() => {}).finally(resolve);
+        else resolve();
+      };
+      im.addEventListener("load", done, { once: true });
+      im.addEventListener("error", () => resolve(), { once: true });
+    });
+  };
+  const all = Promise.all(imgs.map(waitImg)).then(() => {
+    for (const c of Object.keys(CAST_H)) castCanvas(c);
+  });
+  const cap = new Promise<void>((resolve) => setTimeout(resolve, 2500));
+  parisWarmedP = Promise.race([all, cap]);
+  return parisWarmedP;
+}
 const BADGE_CAST: Record<string, string> = { mackerel: "mackerel", lebiro: "lebiro", waiter: "waiter", gilets: "protestor", peddler: "baker", karen: "karen", gendarme: "gendarme", perp: "perp" };
 export function badge(ctx: CanvasRenderingContext2D, k: string, x: number, y: number, r: number, ring: string): void {
   const im = k === "karen" ? null : pimg(k); // karen has a caricature portrait only (no legacy jpg)

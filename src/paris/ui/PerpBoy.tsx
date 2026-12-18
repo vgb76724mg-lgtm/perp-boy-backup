@@ -6,6 +6,7 @@ import { shareTweetUrl, followShareTweetUrl } from "../share";
 import { loadStats, recordFinish, recordPlay } from "../stats";
 import type { PlayStats } from "../stats";
 import { GameAudio } from "../audio/GameAudio";
+import { WebAudioLoopDeck, getDecodedBuffer, getDecodedSync, parisAudioUrl } from "../audio/webAudioDeck";
 import { markerOverlayOn, startMarkerLoop } from "../../triggers/markers";
 import { drawMarkerOverlay } from "../../triggers/overlay";
 import { proj as markerProj } from "../game/engine";
@@ -64,7 +65,7 @@ import {
   Phase,
   Prefs,
   RIDE_KEYS,
-  STAGES, resetParis, pruneFella, PARIS, voiceStarted, voiceEnded, preloadParis, boVolFor, boApproachNext, boMayInterrupt, boVisibleNow,
+  STAGES, resetParis, pruneFella, PARIS, voiceStarted, voiceEnded, preloadParis, warmParisSprites, boVolFor, boApproachNext, boMayInterrupt, boVisibleNow,
   ScoreEntry,
   SoundName,
   TitleUi,
@@ -293,7 +294,10 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   const stingerPlayedRef = useRef<boolean>(false);
   const stingerActiveRef = useRef<boolean>(false);
   const voiceUnlockedRef = useRef<HTMLAudioElement[]>([]);
+  const webDeckRef = useRef<WebAudioLoopDeck>(new WebAudioLoopDeck());
   const voiceCurRef = useRef<HTMLAudioElement | null>(null);
+  const voiceCurSrcRef = useRef<AudioBufferSourceNode | null>(null);
+  const voiceCurDurRef = useRef<number>(0);
   const voiceTokenRef = useRef<number>(0);
   const voiceCycleRef = useRef<number>(0);
   const voicePlanRef = useRef<number[]>([]);
@@ -315,6 +319,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   // LANE 2 = the second voice output, reserved for the rare comic overlap (see OVERLAP in audio/director.ts). Same rules: plays to its natural end, never cut.
   const voice2ActiveRef = useRef<boolean>(false);
   const voice2CurRef = useRef<HTMLAudioElement | null>(null);
+  const voice2CurSrcRef = useRef<AudioBufferSourceNode | null>(null);
   const voice2TokenRef = useRef<number>(0);
   const voice2GainRef = useRef<GainNode | null>(null);
   const voice2HpRef = useRef<BiquadFilterNode | null>(null);
@@ -532,15 +537,17 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   /* LAUNCH FIX: only the active level's music track is preload="auto"; every other ride track stays preload="none" until its level / Settings pick needs it. */
   const warmRide = useCallback((key: string): void => {
     try {
-      const rroot = rideRootRef.current;
-      const i = RIDE_CLIPS.findIndex((c) => c.id === key);
-      const els = rroot ? (Array.from(rroot.querySelectorAll("audio")) as HTMLAudioElement[]) : [];
-      if (i >= 0 && els[i] && els[i].preload !== "auto") els[i].preload = "auto";
+      const clip = RIDE_CLIPS.find((c) => c.id === key);
+      if (clip) {
+        const url = parisAudioUrl(clip.src);
+        webDeckRef.current.register(key, url);
+        if (audioRef.current) void webDeckRef.current.preload(audioRef.current, key, url);
+      }
     } catch { /* warm-up is best effort */ }
   }, []);
-  // title-screen mount: decode every Paris cast sprite (incl. Bo By-then) and start buffering the first level's track BEFORE the player taps Play
+  // title-screen mount: decode every Paris cast sprite (incl. Bo By-then + 2x CAST_CV canvases) BEFORE the player taps Play
   useEffect(() => {
-    preloadParis();
+    void warmParisSprites();
     try { warmRide(trackFor(settingsRef.current.levelMusic, STAGES[stageIdxRef.current])); } catch { /* best effort */ }
   }, [warmRide]);
   const unlock = useCallback((): void => {
@@ -615,12 +622,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 const an = ac.createAnalyser(); an.fftSize = 256; rg.connect(an);
                 rel.loop = true;
                 rideRef.current[key] = { el: rel, g: rg, an, ok: true };
-                // LAUNCH FIX (Gavin 13 Dec): unlock inside the tap with play()+pause() in the same tick (the standard iOS unlock trick) instead of muted-playing nine music files to completion.
-                // Only the active level's track is preloaded ("auto"); the other tracks stay preload="none" and fetch on demand when their level / Settings pick needs them.
-                rel.muted = true;
-                try { const rp = rel.play(); rel.pause(); if (rp && typeof rp.catch === "function") rp.catch(() => { /* aborted by the instant pause: expected */ }); } catch { /* unlock unavailable */ }
-                try { rel.currentTime = 0; } catch { /* not seekable yet */ }
-                rel.muted = false;
+                webDeckRef.current.register(key, parisAudioUrl(RIDE_CLIPS[i].src));
               } catch { /* this track unavailable: the level falls back to the synth groove */ }
             });
           } catch { /* ride tracks unavailable */ }
@@ -634,50 +636,26 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               const ng = ac.createGain();
               ng.gain.setValueAtTime(0, ac.currentTime); // silent until the scheduler fades it in
               nsrc.connect(ng); ng.connect(bus);
-              nel.loop = true; nel.preload = "auto";
+              nel.loop = true;
               noirElRef.current = nel;
               noirGainRef.current = ng;
               noirOkRef.current = true;
-              nel.muted = true;
-              const np = nel.play();
-              const ndone = (): void => { if (!bgmRunRef.current) { try { nel.pause(); nel.currentTime = 0; } catch { /* element gone */ } } nel.muted = false; };
-              if (np && typeof np.then === "function") np.then(ndone, ndone); else ndone();
+              webDeckRef.current.register("menu", parisAudioUrl(NOIR_CLIP.src));
             }
           } catch { noirOkRef.current = false; }
         }
       }
       const ac = audioRef.current;
-      if (ac && (ac.state === "suspended" || (ac.state as string) === "interrupted")) void ac.resume(); // "interrupted" = iOS Safari after a call / Siri / lock screen
+      if (ac) {
+        if (ac.state === "suspended" || (ac.state as string) === "interrupted") void ac.resume(); // "interrupted" = iOS Safari after a call / Siri / lock screen
+        // Warm-decode the active level's track + menu track from RAM cache into Web Audio AudioBuffers (zero HTML5 <audio> unlock storm!)
+        const activeKey = trackFor(settingsRef.current.levelMusic, gameRef.current.stage);
+        if (activeKey && activeKey !== "synth" && activeKey !== "mute") void webDeckRef.current.preload(ac, activeKey);
+        if (phaseRef.current !== "playing") void webDeckRef.current.preload(ac, "menu");
+      }
     } catch {
       audioRef.current = null;
     }
-    // iPhone/Safari: touch each Toon Gremlin clip once inside a real tap so later entrance lines may play on their own.
-    // START-STICK FIX (Gavin 13 Dec "the beginning sticks"): unlocking all ~60 clips in the SAME tick as the START tap made iPhone do ~60 media-pipeline plays
-    // before the first frame of Level 1 painted. The first batch now unlocks inside the tap; the rest unlock in small timer batches (<= 700 ms after the tap, still
-    // inside WebKit's forwarded user-gesture window) and any left over unlock on the next real touch, so frame 1 is never blocked.
-    try {
-      const root = voiceRootRef.current;
-      if (root) {
-        const todo = (Array.from(root.querySelectorAll("audio")) as HTMLAudioElement[]).filter((el: HTMLAudioElement) => voiceUnlockedRef.current.indexOf(el) < 0);
-        const unlockBatch = (list: HTMLAudioElement[]): void => {
-          for (const el of list) {
-            if (voiceUnlockedRef.current.indexOf(el) >= 0) continue;
-            if (el === voiceCurRef.current || el === voice2CurRef.current || !el.paused) { voiceUnlockedRef.current.push(el); continue; } // never prime (mute + pause) an element that is playing a line
-            voiceUnlockedRef.current.push(el);
-            el.muted = true; // play()+pause() in the same tick unlocks the element without a real muted playback
-            try { const pr = el.play(); el.pause(); if (pr && typeof pr.catch === "function") pr.catch(() => { /* aborted by the instant pause: expected */ }); } catch { /* unlock unavailable */ }
-            try { el.currentTime = 0; } catch { /* not seekable yet */ }
-            el.muted = false;
-          }
-        };
-        const FIRST = 6, STEP = 6, GAP_MS = 45;
-        unlockBatch(todo.slice(0, FIRST));
-        for (let k = FIRST, n = 1; k < todo.length; k += STEP, n += 1) {
-          const part = todo.slice(k, k + STEP);
-          window.setTimeout(() => unlockBatch(part), n * GAP_MS);
-        }
-      }
-    } catch { /* voice unlock unavailable */ }
     // iPhone/Safari: prime the 12/21 stinger element inside the first real tap too, so it can fire on its own near the finish
     try {
       const sroot = stingerRootRef.current;
@@ -734,11 +712,16 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     voice2TokenRef.current += 1;
     voice2ActiveRef.current = false;
     directorRef.current.overlapEnded(performance.now());
+    const src2 = voice2CurSrcRef.current; voice2CurSrcRef.current = null;
+    if (src2) { try { src2.onended = null; src2.stop(); src2.disconnect(); } catch { /* stopped */ } }
     const el2 = voice2CurRef.current; voice2CurRef.current = null;
     if (el2) { try { el2.pause(); el2.currentTime = 0; } catch { /* element gone */ } }
     voicePendingRef.current = [];
     smellFishDueRef.current = 0;
     voiceActiveRef.current = false;
+    const src1 = voiceCurSrcRef.current; voiceCurSrcRef.current = null;
+    voiceCurDurRef.current = 0;
+    if (src1) { try { src1.onended = null; src1.stop(); src1.disconnect(); } catch { /* stopped */ } }
     const el = voiceCurRef.current;
     voiceCurRef.current = null;
     if (el) { try { el.pause(); el.currentTime = 0; } catch { /* element gone */ } }
@@ -751,17 +734,17 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     duckTo(1, 0.25);
   }, [duckTo]);
   const playVoice = useCallback((idx: number, rate: number = 1, vol: number = 1, lane2: boolean = false): boolean => {
-    const A = lane2 ? voice2ActiveRef : voiceActiveRef, C = lane2 ? voice2CurRef : voiceCurRef, T = lane2 ? voice2TokenRef : voiceTokenRef;
-    const root = voiceRootRef.current;
-    if (!root || !(soundRef.current && sfxRef.current) || (lane2 ? (voice2ActiveRef.current || !voiceActiveRef.current) : (voiceActiveRef.current || voice2ActiveRef.current))) return false;
-    const els = root.querySelectorAll("audio");
-    const el = els.length > idx ? (els[idx] as HTMLAudioElement) : null;
-    if (!el) return false;
+    const A = lane2 ? voice2ActiveRef : voiceActiveRef, C = lane2 ? voice2CurRef : voiceCurRef, S = lane2 ? voice2CurSrcRef : voiceCurSrcRef, T = lane2 ? voice2TokenRef : voiceTokenRef;
+    const clip = VOICE_CLIPS[idx];
+    if (!clip || !(soundRef.current && sfxRef.current) || (lane2 ? (voice2ActiveRef.current || !voiceActiveRef.current) : (voiceActiveRef.current || voice2ActiveRef.current))) return false;
     const token = T.current + 1;
     T.current = token;
     const finish = (): void => {
       if (T.current !== token || !A.current) return;
       C.current = null;
+      const s = S.current; S.current = null;
+      if (s) { try { s.onended = null; s.disconnect(); } catch { /* done */ } }
+      if (!lane2) voiceCurDurRef.current = 0;
       A.current = false;
       voiceEndRef.current = performance.now();
       if (lane2) directorRef.current.overlapEnded(performance.now()); else directorRef.current.ended(performance.now());
@@ -770,26 +753,65 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       // Mackerel gag: ~1.0 s after Monsieur Mackerel shouts his name, "Er... smell fish?" (once per shout, cooldown so it never spams)
       if (MACKEREL_SHOUT_INDEXES.includes(idx) && phaseRef.current === "playing" && performance.now() - smellFishLastRef.current > SMELL_FISH_COOLDOWN_MS) smellFishDueRef.current = performance.now() + SMELL_FISH_DELAY_MS;
     };
+    const ac = audioRef.current;
+    const vg = lane2 ? voice2GainRef.current : voiceGainRef.current;
+    const hp = lane2 ? voice2HpRef.current : voiceHpRef.current;
+    // Primary path: Web Audio AudioBufferSourceNode (zero iOS CoreMedia unlock storm, instant RAM decode, natural pitch+rate)
+    if (ac && (hp || vg)) {
+      try {
+        A.current = true;
+        if (vg) vg.gain.setValueAtTime(MIX_VOICE * voiceGainMul() * (VOICE_TRIM[idx] || 1) * vol, ac.currentTime);
+        voiceLastClipRef.current = idx;
+        if (PARIS && gameRef.current) voiceStarted(gameRef.current, idx);
+        noteVoicePlayed(idx, vol);
+        voiceStartRef.current = performance.now();
+        duckTo(musicDuckGain(), DUCK_IN_S);
+        duckStinger(true);
+        const startBuf = (buf: AudioBuffer): void => {
+          if (T.current !== token || !A.current) return;
+          try {
+            const src = ac.createBufferSource();
+            src.buffer = buf;
+            src.playbackRate.value = rate;
+            src.connect((hp || vg) as AudioNode);
+            src.onended = finish;
+            S.current = src;
+            if (!lane2) voiceCurDurRef.current = buf.duration;
+            src.start(0);
+            window.setTimeout(finish, (buf.duration / rate) * 1000 + ownerCfg("voice.watchdogGraceMs", 1500));
+          } catch { finish(); }
+        };
+        const url = parisAudioUrl(clip.src);
+        const cached = getDecodedSync(ac, url);
+        if (cached) {
+          startBuf(cached);
+        } else {
+          void getDecodedBuffer(ac, url).then((buf) => {
+            if (T.current !== token || !A.current) return;
+            if (buf) startBuf(buf); else finish();
+          });
+          window.setTimeout(() => { if (T.current === token && A.current && !S.current) finish(); }, 4500);
+        }
+        return true;
+      } catch {
+        finish();
+        return false;
+      }
+    }
+    // Fallback path when AudioContext is unavailable
+    const root = voiceRootRef.current;
+    const els = root ? root.querySelectorAll("audio") : null;
+    const el = els && els.length > idx ? (els[idx] as HTMLAudioElement) : null;
+    if (!el) return false;
     try {
       C.current = el;
       A.current = true;
       el.muted = false;
       el.volume = 1;
-      // voice level through Web Audio (MIX_VOICE), just below the arcade SFX (HTMLMediaElement.volume caps at 1.0); works on iOS once the context is unlocked
-      const ac = audioRef.current;
-      const vg = lane2 ? voice2GainRef.current : voiceGainRef.current;
-      if (ac && vg && !voiceSrcRef.current.has(el)) {
-        try { voiceSrcRef.current.set(el, ac.createMediaElementSource(el)); } catch { /* already routed or unsupported */ }
-      }
-      const srcNode = voiceSrcRef.current.get(el);
-      const hp = lane2 ? voice2HpRef.current : voiceHpRef.current;
-      if (srcNode && (hp || vg)) { try { srcNode.disconnect(); srcNode.connect((hp || vg) as AudioNode); } catch { /* keep default output */ } }
-      if (ac && vg) vg.gain.setValueAtTime(MIX_VOICE * voiceGainMul() * (VOICE_TRIM[idx] || 1) * vol, ac.currentTime);
       voiceLastClipRef.current = idx;
       if (!voiceUnlockedRef.current.includes(el)) voiceUnlockedRef.current.push(el);
       if (PARIS && gameRef.current) voiceStarted(gameRef.current, idx);
       el.currentTime = 0;
-      // character voice speed: slower playback also drops the pitch (older / croakier)
       const pe = el as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
       pe.preservesPitch = false; pe.webkitPreservesPitch = false; pe.mozPreservesPitch = false;
       el.playbackRate = rate;
@@ -797,17 +819,10 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       noteVoicePlayed(idx, vol);
       voiceStartRef.current = performance.now();
       duckTo(musicDuckGain(), DUCK_IN_S);
-      duckStinger(true); // a voice starting while the 12/21 stinger plays ducks the stinger under it
+      duckStinger(true);
       const pr = el.play();
       if (pr && typeof pr.catch === "function") pr.catch(finish);
-      // watchdog: only ever frees the lane of a clip that has STALLED (not advancing); a clip that is playing is never paused or cut
-      let lastT = -1;
-      const watch = (): void => {
-        if (T.current !== token || !A.current) return;
-        if (!el.paused && !el.ended && el.currentTime > lastT + 0.01) { lastT = el.currentTime; window.setTimeout(watch, 1500); return; }
-        finish();
-      };
-      window.setTimeout(watch, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + ownerCfg("voice.watchdogGraceMs", 1500));
+      window.setTimeout(finish, ((isFinite(el.duration) && el.duration > 0 ? el.duration : 9) / rate) * 1000 + ownerCfg("voice.watchdogGraceMs", 1500));
       return true;
     } catch {
       finish();
@@ -1061,7 +1076,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     let inAt = 0;
     let pendingIn = false;
     let synthOn = false; let step = 0; let next = 0;
-    let pauseHeld = false; let pauseSynthWas = false; let pauseEl: HTMLAudioElement | null = null;
+    let pauseHeld = false; let pauseSynthWas = false; let pauseEl: HTMLAudioElement | null = null; let pauseWebMode = "";
     let playSince = 0; let heard = false;
     let l5Game: Game | null = null; // the Level 5 run the musketeer track is currently following (a new run = restart / retry)
     const l5Factor = (): number => { const g5 = gameRef.current; return g5.stage.id === 5 ? l5BgmFactor(g5.py, g5.length) : 1; };
@@ -1094,24 +1109,45 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       } else if (!want && running) {
         running = false; synthOn = false;
         bgmRunRef.current = false;
+        webDeckRef.current.pauseAll(ac);
         for (const m of MODES) { const el = elOf(m); if (el) { try { el.pause(); } catch { /* element gone */ } } }
         bus.gain.cancelScheduledValues(ac.currentTime);
         bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), ac.currentTime);
         bus.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.15);
       }
-      if (!running) { pauseHeld = false; pauseEl = null; pauseSynthWas = false; return; }
+      const deck = webDeckRef.current;
+      try {
+        (window as unknown as { __pbParisAudioState?: () => unknown }).__pbParisAudioState = () => {
+          const b = deck.bounds(mode);
+          const webOn = deck.isPlaying(mode);
+          const curEl = elOf(mode);
+          return {
+            mode,
+            running,
+            pauseHeld,
+            engine: webOn || deck.hasBuffer(ac, mode) ? "webaudio" : "html5",
+            playing: webOn || Boolean(curEl && !curEl.paused),
+            offset: Number((webOn || deck.hasBuffer(ac, mode) ? deck.currentOffset(ac, mode) : (curEl ? curEl.currentTime : 0)).toFixed(3)),
+            loopStart: Number(b.loopStart.toFixed(3)),
+            loopEnd: Number(b.loopEnd.toFixed(3)),
+          };
+        };
+      } catch { /* debug hook best effort */ }
+      if (!running) { pauseHeld = false; pauseEl = null; pauseWebMode = ""; pauseSynthWas = false; return; }
       const ph = phaseRef.current;
       // PAUSE / TAB-HIDE (18 Dec 2026, OLL-276): same hold as Mk 1 (OLL-273). Tab-hide already pauses the Paris run (visibilitychange -> togglePause),
-      // so while paused the Paris music holds: synth groove stops scheduling, the level MP3 pauses in place, the bus fades down,
-      // and on resume it carries on from the same spot. Settings open mid-run still auditions the level's chosen track (unchanged).
+      // so while paused the Paris music holds: synth groove stops scheduling, the Web Audio loop deck (and any fallback MP3) pauses in place,
+      // the bus fades down, and on resume it carries on from the exact same offset. Settings open mid-run still auditions the level's chosen track.
       const audition = ph === "paused" && settingsOpenRef.current;
       if (ph === "paused" && !audition) {
         if (!pauseHeld) {
           pauseHeld = true;
           pauseSynthWas = synthOn; synthOn = false;
-          pauseEl = mode !== "synth" && mode !== "mute" ? elOf(mode) : null;
+          pauseWebMode = mode !== "synth" && mode !== "mute" && deck.isPlaying(mode) ? mode : "";
+          deck.pauseAll(ac);
+          pauseEl = !pauseWebMode && mode !== "synth" && mode !== "mute" ? elOf(mode) : null;
           // mid-switch the outgoing track may still be audible: hold every Paris music element that is playing
-          for (const m of MODES) { const el = elOf(m); if (el && !el.paused) { if (!pauseEl || pauseEl.paused) pauseEl = el; try { el.pause(); } catch { /* element gone */ } } }
+          for (const m of MODES) { const el = elOf(m); if (el && !el.paused) { if (!pauseWebMode && (!pauseEl || pauseEl.paused)) pauseEl = el; try { el.pause(); } catch { /* element gone */ } } }
           bus.gain.cancelScheduledValues(ac.currentTime);
           bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), ac.currentTime);
           bus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.12);
@@ -1122,15 +1158,19 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         pauseHeld = false;
         if (audition) {
           // Settings opened while paused: let the normal flow pick / start the audition track
-          if (pauseEl && pauseEl.paused) ensurePlaying(pauseEl);
+          if (pauseWebMode && gainOf(pauseWebMode)) deck.play(ac, pauseWebMode, gainOf(pauseWebMode) as AudioNode, false);
+          else if (pauseEl && pauseEl.paused) ensurePlaying(pauseEl);
           level = -1;
         } else if (ph === "playing") {
           if (pauseSynthWas && mode === "synth") { synthOn = true; next = ac.currentTime + 0.05; }
-          if (pauseEl && pauseEl.paused && pauseEl === elOf(mode)) ensurePlaying(pauseEl); // resume in place (never restarts from the top)
-          else if (pauseEl && pauseEl.paused && mode === "") ensurePlaying(pauseEl);
+          if (pauseWebMode && (pauseWebMode === mode || mode === "") && gainOf(pauseWebMode)) {
+            deck.play(ac, pauseWebMode, gainOf(pauseWebMode) as AudioNode, false); // resume Web Audio loop at exact saved offset!
+          } else if (pauseEl && pauseEl.paused && (pauseEl === elOf(mode) || mode === "")) {
+            ensurePlaying(pauseEl); // fallback HTML5 resume in place
+          }
           level = -1; // re-apply the ride bus level
         }
-        pauseEl = null; pauseSynthWas = false;
+        pauseEl = null; pauseWebMode = ""; pauseSynthWas = false;
       }
       const isRide = ph === "playing" || ph === "paused";
       const nowMs = performance.now();
@@ -1160,20 +1200,39 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         l5Game = gameRef.current;
       }
       const inEl = elOf(mode), inG = gainOf(mode);
+      const isTrackMode = mode !== "" && mode !== "synth" && mode !== "mute";
+      if (isTrackMode && !deck.hasBuffer(ac, mode)) void deck.preload(ac, mode);
       if (pendingIn && nowMs >= inAt) {
         pendingIn = false;
-        for (const m of MODES) { if (m === mode) continue; const el = elOf(m); if (el && !el.paused) { try { el.pause(); } catch { /* element gone */ } } fadeTo(gainOf(m), 0, 0, ac); }
-        if (mode !== "menu" && mode !== "synth" && inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } } // each run's level track starts from the top
-        if (inEl && inEl.paused) ensurePlaying(inEl);
+        for (const m of MODES) { if (m === mode) continue; deck.pause(ac, m); const el = elOf(m); if (el && !el.paused) { try { el.pause(); } catch { /* element gone */ } } fadeTo(gainOf(m), 0, 0, ac); }
+        if (isTrackMode && inG && deck.hasBuffer(ac, mode)) {
+          if (inEl && !inEl.paused) { try { inEl.pause(); } catch { /* element gone */ } }
+          deck.play(ac, mode, inG, mode !== "menu");
+        } else if (inEl) {
+          if (mode !== "menu" && mode !== "synth") { try { inEl.currentTime = 0; } catch { /* element gone */ } }
+          if (inEl.paused && !deck.hasBuffer(ac, mode) && nowMs - fadeT0 > 600) ensurePlaying(inEl);
+        }
         if (mode === "synth") { synthOn = true; step = 0; next = ac.currentTime + 0.05; }
         fadeTo(inG, mode === "synth" ? SYNTH_FADER * loopsGain("bluegrass", false) : (mode === "musketeer" ? BGM_GAIN * l5Factor() : BGM_GAIN) * (mode === "menu" || mode === "intro" ? 1 : loopsGain(mode, true)), mode === "menu" && fadeT0 === inAt ? 0.6 : BGM_SWITCH_S - OUT_S, ac);
+      }
+      // Once Web Audio decode finishes (typically ~15ms from RAM cache), start/hand off seamlessly to the Web Audio loop deck
+      if (!pendingIn && isTrackMode && inG) {
+        if (deck.hasBuffer(ac, mode)) {
+          if (inEl && !inEl.paused) { try { inEl.pause(); } catch { /* element gone */ } }
+          if (!deck.isPlaying(mode)) deck.play(ac, mode, inG, mode !== "menu" && deck.currentOffset(ac, mode) <= 0.001);
+        } else if (inEl && inEl.paused && nowMs - lastTry > 450 && nowMs - fadeT0 > 600) {
+          lastTry = nowMs;
+          if (inEl.preload !== "auto") inEl.preload = "auto";
+          ensurePlaying(inEl);
+        }
       }
       // Level 5 (Chaos Street) only: the 12/21 instrumental fader follows the ride progress (whisper -> agreed volume). Levels 1-4 never enter this branch.
       if (mode === "musketeer" && !pendingIn && isRide && inG && gameRef.current.stage.id === 5 && nowMs >= inAt + 300) {
         const g5 = gameRef.current;
         if (g5 !== l5Game) { // Level 5 restarted / retried while the track kept running: start the track again from the top, quietly
           l5Game = g5;
-          if (inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } }
+          if (deck.hasBuffer(ac, "musketeer")) deck.play(ac, "musketeer", inG, true);
+          else if (inEl) { try { inEl.currentTime = 0; } catch { /* element gone */ } }
         }
         const goal = BGM_GAIN * l5BgmFactor(g5.py, g5.length) * loopsGain("musketeer", true);
         const cur = inG.gain.value;
@@ -1188,12 +1247,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       if (!pendingIn && nowMs - fadeT0 >= BGM_SWITCH_S * 1000 + 60) {
         for (const m of MODES) {
           if (m === mode) continue;
+          deck.pause(ac, m);
           const el = elOf(m), gn = gainOf(m);
           if (el && !el.paused) { try { el.pause(); } catch { /* element gone */ } }
           if (gn && gn.gain.value !== 0) fadeTo(gn, 0, 0, ac);
         }
       }
-      if (!pendingIn && inEl && inEl.paused && inEl.readyState >= 2 && nowMs - lastTry > 400) { lastTry = nowMs; ensurePlaying(inEl); }
       if (synthOn && synthGainRef.current) {
         if (next < ac.currentTime - 0.25) next = ac.currentTime + 0.02;
         while (next < ac.currentTime + 0.14) {
@@ -1202,10 +1261,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           next += MUSIC_STEP;
         }
       }
-      // silence check on level MP3s (a cross-origin MediaElementSource would be muted): fall back to the synth groove
+      // silence check on level tracks: fall back to the synth groove if genuinely silent
       const tr = rideRef.current[mode];
       if (tr && !pendingIn) {
-        if (!tr.el.paused && !tr.el.ended && tr.el.readyState >= 3) {
+        const activeNow = deck.isPlaying(mode) || (!tr.el.paused && !tr.el.ended && tr.el.readyState >= 3);
+        if (activeNow) {
           if (playSince === 0) playSince = nowMs;
           if (!heard && nowMs - playSince > 1500) {
             const buf = new Uint8Array(tr.an.fftSize);
@@ -1213,12 +1273,12 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
             let mx = 0;
             for (let i = 0; i < buf.length; i++) mx = Math.max(mx, Math.abs(buf[i] - 128));
             if (mx > 0) heard = true;
-            else if (nowMs - playSince > 5000) { tr.ok = false; try { tr.el.pause(); } catch { /* element gone */ } }
+            else if (nowMs - playSince > 5000) { tr.ok = false; deck.pause(ac, mode); try { tr.el.pause(); } catch { /* element gone */ } }
           }
         } else playSince = 0;
       }
     }, 25);
-    return () => window.clearInterval(id);
+    return () => { window.clearInterval(id); webDeckRef.current.dispose(); };
   }, []);
 
   // title music: the very first tap / key anywhere unlocks audio so Dark Noir Bell plays on the title screen (the first tap is not consumed by START)
@@ -1266,7 +1326,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
               if (ov && playVoice(ov.clip, ov.ch === "oldbo" ? VOICE_RATE : 1, ov.vol, true)) D.overlapStarted(ov, tn);
             }
             const nx = D.next(tn, g.py, voiceActiveRef.current || voice2ActiveRef.current);
-            if (nx) { if (playVoice(nx.clip, nx.ch === "oldbo" ? VOICE_RATE : 1, nx.vol)) { D.started_(nx, tn, g.py); const ce = voiceCurRef.current; D.planOverlap(nx, tn, ce && isFinite(ce.duration) && ce.duration > 0 ? ce.duration / (nx.ch === "oldbo" ? VOICE_RATE : 1) : 0); } else if (PARIS) { voiceStarted(g, nx.clip); voiceEnded(g, nx.clip); } }
+            if (nx) { if (playVoice(nx.clip, nx.ch === "oldbo" ? VOICE_RATE : 1, nx.vol)) { D.started_(nx, tn, g.py); const ce = voiceCurRef.current; const dur = voiceCurDurRef.current || (ce && isFinite(ce.duration) && ce.duration > 0 ? ce.duration : 0); D.planOverlap(nx, tn, dur > 0 ? dur / (nx.ch === "oldbo" ? VOICE_RATE : 1) : 0); } else if (PARIS) { voiceStarted(g, nx.clip); voiceEnded(g, nx.clip); } }
           }
         }
         if (g.stage.stinger && !stingerPlayedRef.current && g.py >= stingerAtRef.current && g.py < g.length) { // own deck: fires on schedule even while a voice plays
@@ -1600,9 +1660,9 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     <div className="pb-root-stable" style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, padding: "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 40px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
       <div style={{ width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div ref={rideRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{RIDE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} preload="none" />)}</div>
-        <div ref={noirRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={NOIR_CLIP.src} label={NOIR_CLIP.label} /></div>
-        <div ref={stingerRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={STINGER_CLIP.src} label={STINGER_CLIP.label} /></div>
-        <div ref={voiceRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{VOICE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} />)}</div>
+        <div ref={noirRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={NOIR_CLIP.src} label={NOIR_CLIP.label} preload="none" /></div>
+        <div ref={stingerRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={STINGER_CLIP.src} label={STINGER_CLIP.label} preload="none" /></div>
+        <div ref={voiceRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{VOICE_CLIPS.map((c) => <GameAudio key={c.src} src={c.src} label={c.label} preload="none" />)}</div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, marginBottom: 6, flex: "0 0 auto" }}>
           <div style={{ fontWeight: 800, fontSize: 12, letterSpacing: "0.04em", lineHeight: 1.15, color: "#c78cff", maxWidth: 170 }}>
             PERP BOY · PARIS PANIC<div data-testid="hdr-level" style={{ color: "#ffd23f", fontSize: 10, fontWeight: 800, letterSpacing: "0.04em" }}>{STAGES[stageIdx] ? levelTitle(STAGES[stageIdx]) : ""}</div>

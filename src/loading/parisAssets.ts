@@ -4,7 +4,8 @@
    the 12/21 title track and the Paris sprites, 2 files at a time, pausing while the tab is hidden. When the player reaches Paris
    the loading screen re-checks the same list: anything already warmed resolves instantly, so Mk 1 -> Paris is quick. */
 import { NOIR_CLIP, RIDE_CLIPS, VOICE_CLIPS } from "../paris/audio/catalog";
-import { preloadParis } from "../paris/game/engine";
+import { preloadParis, warmParisSprites } from "../paris/game/engine";
+import { cacheAudioBytes } from "../paris/audio/webAudioDeck";
 
 /** same URL rule as paris/audio/GameAudio (so the cache entry is the one the Paris audio element asks for) */
 const au = (src: string): string => (/music_(musketeer|red_right)/.test(src) ? src : src + "?v=ft1");
@@ -24,7 +25,7 @@ let bgStarted = false;
 function get(url: string): Promise<void> {
   if (done.has(url)) return Promise.resolve();
   const hit = inflight.get(url); if (hit) return hit;
-  const p = fetch(url, { credentials: "same-origin" }).then((r) => r.arrayBuffer()).then(() => { done.add(url); }).catch(() => { done.add(url); /* a missing file must never block the game */ }).finally(() => { inflight.delete(url); });
+  const p = fetch(url, { credentials: "same-origin" }).then((r) => r.arrayBuffer()).then((ab) => { if (/\.mp3(?:\?|$)/.test(url)) cacheAudioBytes(url, ab); done.add(url); }).catch(() => { done.add(url); /* a missing file must never block the game */ }).finally(() => { inflight.delete(url); });
   inflight.set(url, p); return p;
 }
 async function run(urls: string[], conc: number, onStep?: (n: number) => void, bg = false): Promise<void> {
@@ -47,9 +48,10 @@ export function startParisPreload(): void {
 }
 /** foreground check on the loading screen: progress 0..1 */
 export function ensureParis(onProgress: (f: number) => void): Promise<void> {
-  try { preloadParis(); } catch { /* best effort */ }
+  let sp: Promise<void> = Promise.resolve();
+  try { sp = warmParisSprites(); } catch { /* best effort */ }
   const urls = parisAssetUrls();
-  return run(urls, 6, (n) => onProgress(Math.min(1, n / urls.length)));
+  return Promise.all([run(urls, 6, (n) => onProgress(Math.min(1, n / urls.length))), sp]).then(() => {});
 }
 export function parisPreload(): { started: boolean; done: number; total: number } { const urls = parisAssetUrls(); return { started: bgStarted, done: urls.filter((u) => done.has(u)).length, total: urls.length }; }
 try { (window as unknown as { __pbParisPreload?: () => unknown }).__pbParisPreload = parisPreload; } catch { /* ignore */ }
