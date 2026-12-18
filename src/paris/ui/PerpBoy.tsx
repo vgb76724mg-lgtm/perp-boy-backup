@@ -647,7 +647,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         }
       }
       const ac = audioRef.current;
-      if (ac && ac.state === "suspended") void ac.resume();
+      if (ac && (ac.state === "suspended" || (ac.state as string) === "interrupted")) void ac.resume(); // "interrupted" = iOS Safari after a call / Siri / lock screen
     } catch {
       audioRef.current = null;
     }
@@ -1061,6 +1061,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     let inAt = 0;
     let pendingIn = false;
     let synthOn = false; let step = 0; let next = 0;
+    let pauseHeld = false; let pauseSynthWas = false; let pauseEl: HTMLAudioElement | null = null;
     let playSince = 0; let heard = false;
     let l5Game: Game | null = null; // the Level 5 run the musketeer track is currently following (a new run = restart / retry)
     const l5Factor = (): number => { const g5 = gameRef.current; return g5.stage.id === 5 ? l5BgmFactor(g5.py, g5.length) : 1; };
@@ -1098,8 +1099,39 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), ac.currentTime);
         bus.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + 0.15);
       }
-      if (!running) return;
+      if (!running) { pauseHeld = false; pauseEl = null; pauseSynthWas = false; return; }
       const ph = phaseRef.current;
+      // PAUSE / TAB-HIDE (18 Dec 2026, OLL-276): same hold as Mk 1 (OLL-273). Tab-hide already pauses the Paris run (visibilitychange -> togglePause),
+      // so while paused the Paris music holds: synth groove stops scheduling, the level MP3 pauses in place, the bus fades down,
+      // and on resume it carries on from the same spot. Settings open mid-run still auditions the level's chosen track (unchanged).
+      const audition = ph === "paused" && settingsOpenRef.current;
+      if (ph === "paused" && !audition) {
+        if (!pauseHeld) {
+          pauseHeld = true;
+          pauseSynthWas = synthOn; synthOn = false;
+          pauseEl = mode !== "synth" && mode !== "mute" ? elOf(mode) : null;
+          // mid-switch the outgoing track may still be audible: hold every Paris music element that is playing
+          for (const m of MODES) { const el = elOf(m); if (el && !el.paused) { if (!pauseEl || pauseEl.paused) pauseEl = el; try { el.pause(); } catch { /* element gone */ } } }
+          bus.gain.cancelScheduledValues(ac.currentTime);
+          bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), ac.currentTime);
+          bus.gain.linearRampToValueAtTime(0.0001, ac.currentTime + 0.12);
+        }
+        return;
+      }
+      if (pauseHeld) {
+        pauseHeld = false;
+        if (audition) {
+          // Settings opened while paused: let the normal flow pick / start the audition track
+          if (pauseEl && pauseEl.paused) ensurePlaying(pauseEl);
+          level = -1;
+        } else if (ph === "playing") {
+          if (pauseSynthWas && mode === "synth") { synthOn = true; next = ac.currentTime + 0.05; }
+          if (pauseEl && pauseEl.paused && pauseEl === elOf(mode)) ensurePlaying(pauseEl); // resume in place (never restarts from the top)
+          else if (pauseEl && pauseEl.paused && mode === "") ensurePlaying(pauseEl);
+          level = -1; // re-apply the ride bus level
+        }
+        pauseEl = null; pauseSynthWas = false;
+      }
       const isRide = ph === "playing" || ph === "paused";
       const nowMs = performance.now();
       const wantLevel = isRide ? BGM_PLAY_LEVEL : BGM_FULL_LEVEL;
@@ -1332,6 +1364,8 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
     };
     const onBlur = (): void => resetInput();
     const onVis = (): void => { if (document.hidden && phaseRef.current === "playing") togglePause(); };
+    const onHide = (): void => { if (phaseRef.current === "playing") togglePause(); }; // iOS Safari pagehide (app switch / lock) -> same pause hold
+    window.addEventListener("pagehide", onHide);
     window.addEventListener("keydown", onDown);
     window.addEventListener("keyup", onUp);
     window.addEventListener("blur", onBlur);
@@ -1340,6 +1374,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("pagehide", onHide);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [unlock, advance, requestRestart, togglePause, toggleSound, resetInput]);

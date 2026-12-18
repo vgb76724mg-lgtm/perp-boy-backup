@@ -2607,7 +2607,7 @@ export function drawHud(ctx: CanvasRenderingContext2D, g: Game, spr: Sprites): v
   }
   if (n === 0 && Math.floor(g.time * 4) % 2 === 0) txt(ctx, "NO PAPERS!", 8, 58, "#ff4d4d", 10);
   const bx = W - 76; const f = clamp(g.py / g.length, 0, 1);
-  txt(ctx, "LEVEL " + g.stage.id + "/5", W - 8, 4, "#ffffff", 9, "right");
+  txt(ctx, "LEVEL " + g.stage.id + "/10", W - 8, 4, "#ffffff", 9, "right"); // 10-level merge: matches Paris "L6/10".."L10/10"
   ctx.fillStyle = "#000000"; ctx.fillRect(bx - 1, 17, 70, 6);
   ctx.fillStyle = "#5a5a5a"; ctx.fillRect(bx, 18, 68, 4);
   ctx.fillStyle = "#ffd23f"; ctx.fillRect(bx, 18, Math.round(68 * f), 4);

@@ -20,6 +20,18 @@ export const VOICE_SLOTS: VoiceSlot[] = [
   { id: "kim", label: "Kim", chars: ["kim"], max: 3 },
   { id: "prichard", label: "Prichard", chars: ["prichard"], max: 3 },
   { id: "fairy_gip", label: "Fairy dog-turd \"Gip!\" reactions", chars: ["fairy_gip"], max: 4 },
+  // Paris street cast (18 Dec 2026, OLL-276): each Paris character gets its own on/off + max-per-lap dial behind the PIN. Defaults stay loose (on, generous max).
+  { id: "p_mackerel", label: "Paris: Monsieur Mackerel", chars: ["mackerel"], max: 8 },
+  { id: "p_lebiro", label: "Paris: Madame Le Biro", chars: ["lebiro"], max: 8 },
+  { id: "p_waiter", label: "Paris: Waiter", chars: ["waiter"], max: 4 },
+  { id: "p_peddler", label: "Paris: Peddler", chars: ["peddler"], max: 4 },
+  { id: "p_gendarme", label: "Paris: Gendarme", chars: ["gendarme"], max: 4 },
+  { id: "p_rabble", label: "Paris: Rabble (heckles)", chars: ["rabble"], max: 6 },
+  { id: "p_gilets", label: "Paris: Gilets jaunes", chars: ["gilets"], max: 4 },
+  { id: "p_street", label: "Paris: Street / Parisians", chars: ["street"], max: 6 },
+  { id: "p_perp", label: "Paris: Perp Boy", chars: ["perp"], max: 6 },
+  { id: "p_oldtimer", label: "Paris: Old-timer (\"During the war\")", chars: ["oldtimer"], max: 3 },
+  { id: "p_smellfish", label: "Paris: \"Er... smell fish?\" gag", chars: ["smellfish"], max: 3 },
   ...[1, 2, 3, 4].map((n): VoiceSlot => ({ id: "spare" + n, label: "Spare voice slot " + n + " (future sprite)", chars: [], max: 3, spare: true })),
 ];
 const SLOT_OF = new Map<string, string>();
