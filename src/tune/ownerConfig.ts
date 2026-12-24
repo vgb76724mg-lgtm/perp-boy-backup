@@ -51,6 +51,7 @@ export const DIALS: DialDef[] = [
   { id: "sprites.scale", label: "Street cast sprite scale", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
   { id: "sprites.speed", label: "Street cast walk speed", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
   { id: "sprites.spawn", label: "Street cast spawn rate", group: "sprites", min: 0.5, max: 1.5, step: 0.05, unit: "x", def: 1 },
+  { id: "sprites.itchLawnDog", label: "Mk 1 lawn dogs drawn as the cleaned Itch trot (off = old pixel dog)", group: "sprites", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
   // street cast layer (src/street): upgraded caricature walkers on a shuffle-bag rotation, Mk 1 L1-5 only, decoration only (no collisions)
   { id: "street.on", label: "Street cast layer on (upgraded walkers, shuffle-bag)", group: "street", min: 0, max: 1, step: 1, unit: "", def: 1, toggle: true },
   { id: "street.density", label: "Street cast: walkers on screen", group: "street", min: 0, max: 8, step: 1, unit: "", def: 3 },
