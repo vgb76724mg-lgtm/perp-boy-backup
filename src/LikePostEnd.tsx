@@ -31,7 +31,7 @@ export default function LikePostEnd({ screen, pinnedPostUrl, font }: { screen: "
   const fullStyle: CSSProperties = { ...base, gap: 4, minHeight: 34, padding: "0 8px", borderRadius: 17, border: "2px solid #ff5c8a", background: "rgba(58,10,32,0.88)", color: "#ffd6e4", fontSize: 12, letterSpacing: "0.04em", whiteSpace: "nowrap" };
   const iconStyle: CSSProperties = { ...base, width: 34, height: 34, borderRadius: 17, border: "1px solid rgba(255,92,138,0.7)", background: "rgba(58,10,32,0.6)", color: "#ffd6e4", fontSize: 15, opacity: 0.85 };
   return (
-    <div style={{ display: "flex", gap: 8, alignItems: "center", pointerEvents: "none" }}>
+    <div style={{ display: "flex", gap: 12, alignItems: "center", pointerEvents: "none" }}>
       {showLike && (
         <a data-testid="like-post-end" data-screen={screen} data-mode={full ? "full" : "icon"} href={likeIntentUrl(id)} target="_blank" rel="noopener noreferrer" onClick={tap("like")} aria-label="Like the post on X" style={full ? fullStyle : iconStyle}>
           {full ? <><span style={{ fontSize: 14 }}>❤️</span> LIKE THE POST</> : <span>❤️</span>}

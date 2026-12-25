@@ -803,7 +803,10 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "skater": if (!swapSprite(ctx, bx, by, h, t, cam)) drawSpriteAt(ctx, spr.skater, bx, by, h.dir < 0); break; // PREVIEW registry swap
     case "plasterer": {
-      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.plasterer, bx, by, h.dir < 0);
+      // bucket of mud + trowel belong to the old pixel plasterer only: the detailed Gav caricature already carries his hawk and trowel,
+      // so drawing them on top left a stray white bucket (black-outlined square) beside his front foot.
+      if (mk1HazardArt(ctx, h, bx, by)) break;
+      drawSpriteAt(ctx, spr.plasterer, bx, by, h.dir < 0);
       // bucket of mud + trowel
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 8, by - 9, 8, 9); ctx.fillStyle = "#e8e8e8"; ctx.fillRect(bx + 9, by - 8, 6, 7); ctx.fillStyle = "#b8a890"; ctx.fillRect(bx + 9, by - 8, 6, 2);
       const tw = Math.round(Math.sin(h.t * 4) * 2);
@@ -812,7 +815,9 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "dogwalker": {
       const wx = bx - 8, dxp = bx + 9;
-      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.dogwalker, wx, by, true);
+      // lead + little white dog are old pixel-walker props; the detailed dog walker strip already has his dogs and leads
+      if (mk1HazardArt(ctx, h, bx, by)) break;
+      drawSpriteAt(ctx, spr.dogwalker, wx, by, true);
       line(ctx, [wx + 4, by - 16], [dxp - 2, by - 5], "#e8202a", 1);
       const hop = Math.round(Math.abs(Math.sin(h.t * 8)) * 1.5);
       ctx.fillStyle = "#111118"; ctx.fillRect(dxp - 5, by - 7 - hop, 11, 6);
@@ -822,14 +827,19 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "warden": if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.warden, bx, by, h.dir < 0); /* extras: no speech bubble (main cast only) */ break;
     case "youtuber": {
-      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.youtuber, bx, by, false);
+      // the old pixel selfie stick + phone is only for the old pixel YouTuber: the detailed YouTuber already holds his own stick,
+      // so the extra one floated detached beside him
+      if (mk1HazardArt(ctx, h, bx, by)) break;
+      drawSpriteAt(ctx, spr.youtuber, bx, by, false);
       line(ctx, [bx + 5, by - 14], [bx + 13, by - 30], "#3a3a44", 1);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 11, by - 34, 6, 5); ctx.fillStyle = Math.floor(h.t * 3) % 2 === 0 ? "#ff3a3a" : "#5ff0ff"; ctx.fillRect(bx + 12, by - 33, 2, 2);
       /* extras: no speech bubble (main cast only) */
       break;
     }
     case "pubmate": {
-      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.pubmate, bx, by, h.dir < 0);
+      // pint is an old pixel prop; the detailed pub mate already holds his pint
+      if (mk1HazardArt(ctx, h, bx, by)) break;
+      drawSpriteAt(ctx, spr.pubmate, bx, by, h.dir < 0);
       const px2 = bx + (h.dir < 0 ? -10 : 8);
       ctx.fillStyle = "#ffffff"; ctx.fillRect(px2, by - 20, 5, 2); ctx.fillStyle = "#e0a020"; ctx.fillRect(px2, by - 18, 5, 6);
       /* extras: no speech bubble (main cast only) */
@@ -837,7 +847,9 @@ export function drawHazard(ctx: CanvasRenderingContext2D, cam: number, h: Hz, t:
     }
     case "tracksuit": if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.tracksuit, bx, by, h.dir < 0); break;
     case "granny": {
-      if (!mk1HazardArt(ctx, h, bx, by)) drawSpriteAt(ctx, spr.granny, bx - 4, by, false);
+      // tartan trolley is an old pixel prop; the detailed granny already pushes her trolley
+      if (mk1HazardArt(ctx, h, bx, by)) break;
+      drawSpriteAt(ctx, spr.granny, bx - 4, by, false);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 4, by - 15, 10, 12); ctx.fillStyle = "#b81a2a"; ctx.fillRect(bx + 5, by - 14, 8, 10);
       ctx.fillStyle = "#1a5a2a"; ctx.fillRect(bx + 5, by - 11, 8, 2); ctx.fillRect(bx + 8, by - 14, 2, 10);
       ctx.fillStyle = "#111118"; ctx.fillRect(bx + 5, by - 3, 2, 2); ctx.fillRect(bx + 11, by - 3, 2, 2);

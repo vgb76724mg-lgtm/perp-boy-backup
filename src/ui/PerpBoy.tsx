@@ -1646,15 +1646,11 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
                 <BragOnX rank={mySavedBoard(scoreEntries, initials).rank} score={mySavedBoard(scoreEntries, initials).score} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} compact />
               </div>
             )}
-            {phase === "clear" && !(stageIdx >= STAGES.length - 1 && !onWorldComplete) && (
-              <div style={{ position: "absolute", left: 0, right: 0, top: "calc(" + overlayTop + " + 58px)", display: "flex", justifyContent: "center", padding: "0 6px", boxSizing: "border-box", pointerEvents: "none" }}>
-                <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "center", maxWidth: "100%", pointerEvents: "none" }}><LikePostEnd key={phase} screen={phase === "clear" ? "clear" : "over"} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /><BragOnX rank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} score={Math.floor(gameRef.current.score)} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /></div>
-              </div>
-            )}
+            {/* Level Clear social pills now sit below the street canvas (see clear-social-row) so they are never clipped or crowded against NEXT */}
             {overlayLabel !== "" && !(showSettings && phase === "paused") && (
               <div style={{ position: "absolute", left: 0, right: 0, top: overlayTop, display: "flex", justifyContent: "center", lineHeight: 1.2 }}>
                 <button
-                  style={{ ...noSelect, background: "#f5f7fa", color: "#111418", border: "none", borderRadius: 12, fontFamily: theme.font.family, fontWeight: 800, fontSize: 18, letterSpacing: "0.06em", padding: "12px 0", width: "62%", cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" }}
+                  style={{ ...noSelect, background: "#f5f7fa", color: "#111418", border: "none", borderRadius: 12, fontFamily: theme.font.family, fontWeight: 800, fontSize: 18, letterSpacing: "0.06em", padding: "12px 10px", width: "62%", minWidth: "min-content", maxWidth: "94%", whiteSpace: "nowrap", boxSizing: "border-box", cursor: "pointer", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" }}
                   onClick={() => { if (phase === "paused") togglePause(); else advance(); blurActive(); }}
                 >
                   {overlayLabel}
@@ -1664,8 +1660,13 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
           </div>
         </div>
 
+        {phase === "clear" && !(stageIdx >= STAGES.length - 1 && !onWorldComplete) && (
+          <div data-testid="clear-social-row" style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", marginTop: 14, padding: "0 2px", boxSizing: "border-box", maxWidth: "100%" }}>
+            <div style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "center", maxWidth: "100%", flexWrap: "nowrap" }}><LikePostEnd key={phase} screen="clear" pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /><BragOnX rank={myBoardRank(scoreEntries, initials, Math.floor(gameRef.current.score), savedRun)} score={Math.floor(gameRef.current.score)} pinnedPostUrl={follow?.pinnedPostUrl} font={theme.font.family} /></div>
+          </div>
+        )}
         {onScoreboard && previewPass && follow && plays?.unlimited && (
-          <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+          <div style={{ flex: "0 0 auto", display: "flex", justifyContent: "center", gap: 6, marginTop: phase === "clear" ? 14 : 6, flexWrap: "wrap" }}>
             <a data-testid="share-score-game" href={followShareTweetUrl(follow.handle, follow.pinnedPostUrl, Math.max(shareScore, high))} target="_blank" rel="noopener noreferrer" style={linkBtn}>SHARE SCORE ON X</a>
           </div>
         )}
