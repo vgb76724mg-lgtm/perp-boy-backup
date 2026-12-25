@@ -136,6 +136,13 @@ export default function TvOverlay() {
             <span style={{ width: 10, height: 10, borderRadius: 5, background: dot, display: "inline-block" }} />{statusText}
           </div>
           {soundHint && <div style={{ fontSize: 11, opacity: 0.65, marginTop: 8 }}>🔈 Click the TV screen once to switch sound on</div>}
+          {/* OLL-339: phone users who tapped TV Mode by mistake can jump straight to solo phone play */}
+          <a
+            data-testid="tv-close-phone-mode"
+            href="/play"
+            onClick={(e) => { e.preventDefault(); window.location.assign("/play"); }}
+            style={{ display: "block", marginTop: 12, padding: "12px 10px", borderRadius: 12, background: "#ffd23f", color: "#080a14", fontWeight: 900, fontSize: 16, textDecoration: "none", border: "2px solid #fff", cursor: "pointer", touchAction: "manipulation" }}
+          >✕ Close / Phone Mode</a>
         </>
       )}
     </div>

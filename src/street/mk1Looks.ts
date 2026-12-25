@@ -94,6 +94,7 @@ export function mk1BoTop(): number { return BO_H; }
 /* lawn dogs: cleaned Itch */
 export function mk1DogArt(ctx: Ctx, d: { x: number; y: number; state: string; anim: number }, sx: number, sy: number): boolean {
   if (!on()) return false;
+  if (!ownerCfgOn("sprites.itchLawnDog")) return false; // live owner dial still turns the cleaned Itch lawn dog off
   const moving = d.state === "chase" || d.state === "back";
   const fr = moving ? Math.floor(dist(d, d.x, d.y) / 3.2) % 8 : Math.floor(d.anim * 1.5) % 2 === 0 ? 0 : 1;
   return strip(ctx, "itch", fr, sx - 8, sy, 24, d.state === "back");

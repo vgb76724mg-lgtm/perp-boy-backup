@@ -13,6 +13,7 @@ import type { Pup } from "../npcs/pavementPup";
 import { spawnPups, updatePups, drawPup, paperHitsPup } from "../npcs/pavementPup";
 import { streetCastAdd, streetVanHit } from "../street/streetCast";
 import { mk1HazardArt, mk1BoArt, mk1DogArt } from "../street/mk1Looks"; // MK 1 CARICATURE SWEEP (draw-only) // STREET CAST layer (decoration only, owner dials)
+import { itchLawnDogArt } from "../street/itchLawnDog"; // ITCH LAWN DOGS (draw-only, owner dial sprites.itchLawnDog)
 import { swapSprite } from "../spriteSwap"; // PREVIEW sprite swap registry (drop-in replacements)
 import { KAREN_ROTATE, paperHitsKaren } from "../npcs/karen";
 import { rollBritish } from "../npcs/parade";
@@ -2507,7 +2508,7 @@ export function render(ctx: CanvasRenderingContext2D, g: Game, ph: Phase, spr: S
       const p = proj(d.x, d.y, d.h, cam);
       ellipse(ctx, p[0], p[1], 9, 2.5, "rgba(0,0,0,0.25)");
       const s = d.state === "chase" || d.state === "back" ? (Math.floor(d.anim * 10) % 2 === 0 ? spr.dogA : spr.dogB) : spr.dogSit;
-      if (!mk1DogArt(ctx, d, p[0], p[1])) drawSpriteAt(ctx, s, p[0], p[1], d.state === "back");
+      if (!mk1DogArt(ctx, d, p[0], p[1]) && !itchLawnDogArt(ctx, d, p[0], p[1])) drawSpriteAt(ctx, s, p[0], p[1], d.state === "back");
     });
   }
   for (const pup of g.pups) if (vis(pup.y)) add(pup.x, pup.y, () => drawPup(ctx, cam, pup, t));
