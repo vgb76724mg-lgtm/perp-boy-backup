@@ -152,7 +152,7 @@ export default function DailyPerpEnd(props: ShareData & { onPlayAgain: () => voi
           )}
           <a data-testid="dp-follow" href={"https://x.com/intent/follow?screen_name=" + encodeURIComponent(followHandle || "gav1n444")} target="_blank" rel="noopener noreferrer"
             style={{ ...abs, left: 104, right: 104, top: (videoOk || picOk) ? 222 : 176, height: 32, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 999, border: "2px solid " + INK, color: INK, textDecoration: "none", font: "bold 13px 'DP Oswald', sans-serif", letterSpacing: "0.08em" }}>
-            <span style={{ font: "900 14px Arial, sans-serif" }}>𝕏</span>FOLLOW @{followHandle || "gav1n444"}
+            <span style={{ font: "900 14px Arial, sans-serif" }}>𝕏</span>FOLLOW ON X
           </a>
           <button data-testid="dp-scoreboard" onClick={() => { setGone(true); onScoreboard(); }} style={{ ...abs, left: 0, right: 0, top: (videoOk || picOk) ? 258 : 218, margin: "0 auto", width: 220, height: 22, border: "none", background: "transparent", color: "#6b5a3a", font: "bold 11px 'DP Oswald', sans-serif", letterSpacing: "0.12em", cursor: "pointer" }}>
             🏆 SCOREBOARD &amp; INITIALS ▸

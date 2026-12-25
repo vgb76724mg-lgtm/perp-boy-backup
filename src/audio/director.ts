@@ -236,7 +236,7 @@ export class VoiceDirector {
       if (bag.length > 1 && bag[0] === last) { const t = bag[0]; bag[0] = bag[1]; bag[1] = t; }
     }
     let c = bag.shift() as number;
-    if (this.w === "mk1" && this.lapSaid.has(this.lapKey(ch, c))) { const k = bag.findIndex((x: number) => !this.lapSaid.has(this.lapKey(ch, x))); if (k >= 0) { const alt = bag[k]; bag[k] = c; c = alt; } }
+    if (this.lapSaid.has(this.lapKey(ch, c))) { const k = bag.findIndex((x: number) => !this.lapSaid.has(this.lapKey(ch, x))); if (k >= 0) { const alt = bag[k]; bag[k] = c; c = alt; } }
     if (this.w === "mk1" && c === this.lastLine.get(ch) && pool.length > 1) { const alt = pool.find((x: number) => x !== c) as number; const k = bag.indexOf(alt); if (k >= 0) bag[k] = c; c = alt; } // 15 Dec: never the same line twice in a row, even when a forced cue played it without using the bag
     this.bags.set(ch, bag); return c;
   }
@@ -343,9 +343,9 @@ export class VoiceDirector {
   clear(): void { this.pending = []; }
 
   /* NO-REPEAT-PER-LAP (Gavin 17 Dec 2026: no voice line or word constantly repeating all the way through a level or lap).
-     Main game (Mk 1) only: each distinct line may be heard at most ONCE per level / lap. Old Bo's two takes of one statement count as the same line;
+     Mk 1 AND Paris (25 Dec 2026): each distinct line may be heard at most ONCE per level / lap. Old Bo's two takes of one statement count as the same line;
      Karen's three "FASCIST!" takes all say the same word, so Karen shouts FASCIST! at most once per lap. A request whose line was already heard
-     this lap is dropped silently (never queued). Paris (Mk 2) is unchanged. Reset on every new level / restart. */
+     this lap is dropped silently (never queued). Reset on every new level / restart. */
   lapSaid = new Set<string>();
   itchLastAt = -1e9;
   /* PER-SPRITE VOICE SLOTS (17 Dec 2026): owner on/off switch + max plays per lap for each character slot (src/tune/ownerConfig VOICE_SLOTS). */
@@ -366,8 +366,9 @@ export class VoiceDirector {
   }
   lapKey(ch: string, clip: number): string { return ch === "oldbo" ? "oldbo:" + (clip % 6) : ch === "karen" ? "karen:fascist" : ch + ":" + clip; }
   lapRepeat(ch: string, clip: number): boolean {
-    if (this.w !== "mk1") return false;
-    if (ch === "itch") return false; // t1983u: "Itch!" on EVERY dog trigger (still capped by its 1.8 s cooldown + the Gav/Itch PIN max-per-lap dial)
+    // 25 Dec 2026 core polish: Gav's "Itch!" is back under the no-repeat-per-lap rule (the t1983u "every dog trigger" exemption let it repeat 4-5 times a lap).
+    // Paris (Mk 2) now follows the same rule, so no Paris line or catchphrase repeats within a level / lap either.
+    // The per-sprite PIN max-per-lap dials still apply on top.
     if (this.lapSaid.has(this.lapKey(ch, clip))) { const w = window as unknown as { __pbLapRepeatBlocked?: number }; w.__pbLapRepeatBlocked = (w.__pbLapRepeatBlocked || 0) + 1; return true; }
     return false;
   }
