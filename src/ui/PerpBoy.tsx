@@ -1554,7 +1554,7 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   );
 
   return (
-    <div className={LAYOUT === "D" ? "pb-root-stable" : undefined} style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, height: LAYOUT === "cur" ? "clamp(560px, 100dvh, 940px)" : LAYOUT === "D" ? undefined : "clamp(560px, 100svh, 940px)", padding: LAYOUT === "C" ? "8px 2px 10px" : "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + " + (LAYOUT === "C" ? 22 : 40) + "px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
+    <div className={LAYOUT === "D" ? "pb-root-stable" : undefined} style={{ background: theme.bg.base, color: theme.text.primary, fontFamily: theme.font.family, height: LAYOUT === "cur" ? "clamp(560px, 100dvh, 940px)" : LAYOUT === "D" ? undefined : "clamp(560px, 100svh, 940px)", padding: LAYOUT === "C" ? "8px 2px 10px" : "8px 8px 10px", paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + " + (LAYOUT === "C" ? 22 : 88) + "px)", boxSizing: "border-box", display: "flex", justifyContent: "center", overflow: "hidden" }}>
       <div style={{ width: "100%", maxWidth: TV_SCREEN ? 1400 : 460, display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div ref={rideRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}>{RIDE_CLIPS.map((c) => c.src ? <GameAudio key={c.src} src={c.src} label={c.label} /> : <audio key={c.id} preload="none" aria-label={c.label} />)}</div>
         <div ref={noirRootRef} aria-hidden="true" style={{ position: "fixed", left: 0, bottom: 0, width: 2, height: 2, overflow: "hidden", opacity: 0, pointerEvents: "none" }}><GameAudio src={NOIR_CLIP.src} label={NOIR_CLIP.label} /></div>
@@ -1784,7 +1784,6 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
         </>
       )}
       {getAppOn && !isStandalone() && !TV_SCREEN && <InstallTip onClose={() => setGetAppOn(false)} />}
-      {LAYOUT === "D" && phase === "start" && !isStandalone() && !getAppOn && <button data-testid="get-app-btn" onClick={openGetApp} style={{ position: "fixed", right: 10, top: "calc(env(safe-area-inset-top, 0px) + 8px)", zIndex: 45,  ...noSelect, minHeight: 30, padding: "0 10px", borderRadius: 999, border: "1.5px solid #ffd166", background: "rgba(20,16,10,0.85)", color: "#ffd166", fontFamily: theme.font.family, fontWeight: 800, fontSize: 11, cursor: "pointer" }}>📲 Get the app</button>}
       <LegalFooter />
     </div>
   );
