@@ -441,7 +441,10 @@ export default function PerpBoy({ previewPass = false, onLevelClear, onPlayStart
   useEffect(() => { if (LAYOUT === "D" && phase === "playing" && isDesktopNoTouch()) askFlash(KEYS_HINT); }, [phase, askFlash]);
   useEffect(() => { if (LAYOUT === "D" && phase === "playing") askFlash(EDGE_HINT); }, [phase, askFlash]);
   useEffect(() => { if (LAYOUT === "D" && showSettings) askFlash(DRAG_HINT); }, [showSettings, askFlash]);
+  // First-visit "GET THE APP" pop-up is switched off: it covered the start screen (landlord walkthrough, 26 Dec 2026, JS47).
+  const GET_APP_AUTO_POPUP = false;
   useEffect(() => {
+    if (!GET_APP_AUTO_POPUP) return;
     if (getAppAuto.current || !installTipEligible()) return;
     if (!(LAYOUT === "D" && true)) return;
     if (inXBrowser()) {
